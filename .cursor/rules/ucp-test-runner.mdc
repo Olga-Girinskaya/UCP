@@ -1,0 +1,34 @@
+---
+description: Модуль «3. Автотесты» — редактор, pytest, история в test_runs.json
+alwaysApply: false
+---
+
+# UCP — автотесты (`modules/test_runner.py`)
+
+Вкладка **«3. Автотесты»** в `app.py` вызывает `test_runner.render()`.
+
+## Файлы тестов
+
+- Каталог: `ucp/tests_workspace/`.
+- Выбор существующего `.py` или создание нового.
+- При первом запуске создаётся шаблон `test_sample_api.py`: GET через `requests`, декоратор `@allure.title`.
+
+## Редактор
+
+- `streamlit_ace`: Python, тема `monokai`.
+- Кнопка **«Сохранить тест»** — запись в выбранный файл.
+
+## Прогон
+
+- Кнопка **«▶ Запустить прогон»**.
+- Перед запуском очистить `ucp/allure-results/` (каталог создать при отсутствии).
+- Команда: `python -m pytest tests_workspace/ --alluredir=allure-results` через `subprocess`, `cwd` = корень `ucp/`.
+- Показывать живой лог stdout pytest на экране.
+- Парсить итог: `passed`, `failed`, время (`in X.XXs`).
+- Сохранять запись через `storage.append_test_run()` в **`data/test_runs.json`** (без SQLite и SQL).
+
+Поля записи: `run_date`, `status`, `passed_count`, `failed_count`, `duration_sec`.
+
+## История
+
+- Под редактором — таблица **последних 10** прогонов из `load_test_runs()`.

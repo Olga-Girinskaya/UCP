@@ -1,0 +1,31 @@
+{
+  "checklists": [
+    {
+      "id": "a560f25c-5321-4f22-9757-8f7a222ca931",
+      "title": "Мой",
+      "project": "UCP",
+      "mode": "Вставить свой без формата",
+      "task_input": "",
+      "content": "ппп",
+      "updated_at": "18.12.2026 23:06"
+    },
+    {
+      "id": "54b8e09f-953a-45bd-88d5-739de1ebc128",
+      "title": "Новый чек-лист (18.12.2026 23:00)",
+      "project": "HERMES",
+      "mode": "Создать по задаче (Cursor)",
+      "task_input": "",
+      "content": "",
+      "updated_at": "18.12.2026 23:06"
+    },
+    {
+      "id": "6c0aef1d-3084-4a01-abca-ad3a002e69f1",
+      "title": "Новый чек-лист (18.12.2026 22:57)",
+      "project": "UCP",
+      "mode": "Создать по задаче (Cursor)",
+      "task_input": "",
+      "content": "",
+      "updated_at": "18.12.2026 22:57"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+---
+description: Модуль «5. БД Инспектор» — PostgreSQL, ClickHouse, SQL-шаблоны
+alwaysApply: false
+---
+
+# UCP — БД Инспектор (`modules/db_inspector.py`)
+
+Вкладка **«5. БД Инспектор»** в `app.py` вызывает `db_inspector.render()`.
+
+Подключение к **внешним** рабочим БД; настройки UCP по-прежнему только в JSON.
+
+## Зависимости
+
+`psycopg2-binary`, `clickhouse-connect`, `pandas`
+
+## JSON (`storage.py`)
+
+- `data/db_profiles.json` — `name`, `db_type` (PostgreSQL | ClickHouse), `host`, `port`, `database`, `user`, `password`.
+- `data/sql_snippets.json` — `title`, `sql`.
+
+## UI
+
+- Выбор / создание профиля, **«Проверить соединение»**, сохранение и удаление профиля.
+- Редактор SQL: `streamlit_ace`, language `sql`.
+- Сохранение шаблонов в `sql_snippets.json`.
+- **«▶ Выполнить запрос»** — результат в `st.dataframe`, выгрузка **CSV** и **JSON**.
+- Предупреждение и чекбокс подтверждения при `DROP` / `DELETE` / `TRUNCATE`.

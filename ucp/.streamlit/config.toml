@@ -1,0 +1,37 @@
+# Светлая тема в духе формы S7: серый фон, белые карточки, скруглённые поля.
+# Акцент темнее лайма со скриншота, чтобы белый текст на кнопках оставался контрастным.
+
+[theme]
+base = "light"
+primaryColor = "#3E7C14"
+backgroundColor = "#F3F4F6"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1A1A1A"
+linkColor = "#3D7314"
+borderColor = "#8B93A0"
+codeBackgroundColor = "#F3F4F6"
+codeTextColor = "#1A1A1A"
+
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@600;700&display=swap"
+baseFontSize = 16
+baseFontWeight = 400
+linkUnderline = false
+
+baseRadius = "full"
+buttonRadius = "full"
+showWidgetBorder = true
+showSidebarBorder = true
+
+paddingTop = "1.25rem"
+paddingBottom = "2rem"
+
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F4F6"
+textColor = "#1A1A1A"
+primaryColor = "#3E7C14"
+linkColor = "#3D7314"
+borderColor = "#8B93A0"
+codeBackgroundColor = "#F3F4F6"
+codeTextColor = "#1A1A1A"

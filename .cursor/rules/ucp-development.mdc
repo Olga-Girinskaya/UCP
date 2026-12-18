@@ -1,0 +1,53 @@
+---
+description: Архитектура и правила разработки UCP (Streamlit, JSON, pytest)
+alwaysApply: true
+---
+
+# UCP — правила разработки
+
+**UCP (Unified QA Control Platform)** — внутреннее локальное веб-приложение для ручного и автоматизированного тестирования бэкенда.
+
+## Стек
+
+- Python 3.11+
+- UI: Streamlit — многостраничный интерфейс через `st.sidebar.radio`, `st.set_page_config(layout="wide")`
+- **Хранение данных UCP:** только локальные JSON в `ucp/data/`. Не использовать серверы БД и SQL для персистентности самого приложения (профили, чек-листы, история, шаблоны).
+- Автотесты и отчётность: pytest, requests, allure-pytest; CLI-команды через `subprocess`
+
+Подключение к **внешним** рабочим БД (PostgreSQL, ClickHouse) — только модуль «БД Инспектор»; см. `ucp-db-inspector.mdc`.
+
+## Структура проекта
+
+```
+ucp/
+├── app.py                     # Точка входа и навигация
+├── storage.py                 # Чтение и запись JSON в data/
+├── modules/
+│   ├── checklist_postman.py   # 1. Чек-листы → Postman Collection v2.1
+│   ├── log_analyzer.py        # 2. Логи, trace_id, баг-репорты
+│   ├── test_runner.py         # 3. Редактор автотестов и pytest
+│   ├── allure_viewer.py       # 4. Генерация и просмотр Allure
+│   └── db_inspector.py        # 5. SQL к внешним БД (опционально для QA)
+├── data/                      # collections, test_runs, db_profiles, sql_snippets
+├── tests_workspace/           # Файлы автотестов (.py)
+├── allure-results/            # Сырые результаты pytest
+└── requirements.txt
+```
+
+## Правила разработки
+
+1. Чистый модульный код, `try/except`, понятные уведомления в UI (`st.error`, `st.warning`, `st.success`).
+2. Правка одного файла не ломает импорты и логику соседних модулей.
+3. Пути к файлам и каталогам — только `pathlib.Path`.
+4. Весь интерфейс UCP — на **русском языке**.
+
+```python
+from pathlib import Path
+
+DATA_DIR = Path(__file__).resolve().parent / "data"
+
+try:
+    payload = json.loads((DATA_DIR / "collections.json").read_text(encoding="utf-8"))
+except (OSError, json.JSONDecodeError) as exc:
+    st.error(f"Не удалось прочитать данные: {exc}")
+```

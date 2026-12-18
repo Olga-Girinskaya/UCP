@@ -1,0 +1,28 @@
+---
+description: Модуль «4. Allure Отчеты» — generate, локальный сервер, iframe
+alwaysApply: false
+---
+
+# UCP — Allure (`modules/allure_viewer.py`)
+
+Вкладка **«4. Allure Отчеты»** в `app.py` вызывает `allure_viewer.render()`.
+
+## Результаты pytest
+
+- Каталог: `ucp/allure-results/`.
+- Если пусто (кроме `.gitkeep`) — предупреждение: сначала прогон во вкладке **«3. Автотесты»**.
+
+## Генерация
+
+- Кнопка **«📊 Сгенерировать и открыть Allure Report»**.
+- Команда: `allure generate allure-results --clean -o allure-report` через `subprocess`, `cwd` = `ucp/`.
+- При `FileNotFoundError` (нет Allure CLI) — сообщение на русском и инструкция: Java, Scoop/GitHub, `allure --version`.
+
+## Просмотр
+
+- После успешной генерации — фоновый сервер:
+  - предпочтительно `allure open allure-report -p <port> --host 127.0.0.1`;
+  - запасной вариант — `python -m http.server` с `--directory allure-report`.
+- Встроить отчёт: `st.components.v1.iframe(url, height=800, scrolling=True)`.
+- Ссылка **«Открыть отчёт в новой вкладке»** на тот же URL (`.../index.html`).
+- При повторной генерации останавливать предыдущий процесс сервера.

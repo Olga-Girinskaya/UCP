@@ -1,0 +1,8 @@
+streamlit
+pytest
+requests
+allure-pytest
+streamlit-ace
+psycopg2-binary
+clickhouse-connect
+pandas

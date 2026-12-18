@@ -1,0 +1,31 @@
+---
+description: Базовая инициализация UCP — JSON-хранилище, чек-лист Postman, app.py
+alwaysApply: false
+---
+
+# UCP — базовая структура
+
+Инициализация без БД: все данные в `ucp/data/*.json`.
+
+## Файлы данных (`storage.py`)
+
+- Автоматически создаёт `data/`.
+- `data/collections.json` — коллекции и проверки: `id`, `title`, `method`, `url`, `headers_json`, `body`, `expected_status`, `is_checked`.
+- `data/test_runs.json` — история прогонов: `run_date`, `status`, `passed_count`, `failed_count`, `duration_sec`.
+
+## Модуль `checklist_postman.py`
+
+- Выбор или создание коллекции.
+- Форма проверки: название, метод (GET/POST/PUT/DELETE/PATCH), URL, Headers (JSON), Body, ожидаемый статус.
+- Список с чекбоксом выполнения и удалением; сохранение в JSON сразу.
+- Экспорт Postman Collection v2.1 с тестом статус-кода в `event` → `listen: test`.
+
+## `app.py`
+
+- Заголовок: «QA-ассистент для тестирования проектов UCP/HERMES».
+- Боковое меню: «1. Чек-лист → Postman», «2. Разбор логов», «3. Автотесты», «4. Allure Отчеты».
+- Модули 2–4 — заглушки до реализации.
+
+## Зависимости (`requirements.txt`)
+
+`streamlit`, `pytest`, `requests`, `allure-pytest`, `streamlit-ace`
