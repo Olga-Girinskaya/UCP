@@ -4,10 +4,17 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import streamlit as st
 
 from storage import (
@@ -26,6 +33,16 @@ from storage import (
 HTTP_METHODS = ("GET", "POST", "PUT", "DELETE", "PATCH")
 POSTMAN_SCHEMA = "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 PROJECTS = ("UCP", "HERMES")
+CHECKLIST_COLUMNS = (
+    "ID",
+    "Название",
+    "Приоритет",
+    "Предусловия",
+    "Шаги воспроизведения",
+    "Ожидаемый результат",
+)
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+CURSOR_AGENT_TIMEOUT_SEC = 600
 
 TABS = ("Чек-листы", "Коллекция Postman", "Задачи и баги")
 
@@ -43,7 +60,8 @@ CHECKLIST_CURSOR_TEMPLATE = """В проекте UCP составь чек-ли�
 Задачи:
 1. Прочитай `task_input` и покрой позитивные, негативные сценарии и граничные значения (BVA / классы эквивалентности).
 2. Оформи результат в виде Markdown-таблицы (`ID`, `Название`, `Приоритет`, `Предусловия`, `Шаги воспроизведения`, `Ожидаемый результат`).
-3. Запиши готовый чек-лист в поле `content` этой записи в `ucp/data/checklists.json` и сохрани файл."""
+3. Запиши готовый чек-лист в поле `content` этой записи в `ucp/data/checklists.json` и сохрани файл.
+4. В финальном ответе выведи ту же Markdown-таблицу целиком. Первая строка таблицы начинается с `| ID |`."""
 
 POSTMAN_CURSOR_TEMPLATE = """В проекте UCP обнови коллекцию Postman по правилам проекта. Правки и дополнения разрешены: меняй существующие запросы и добавляй новые. Коллекцию с нуля не пересобирай, если она уже есть.
 
@@ -94,7 +112,354 @@ def _now_label() -> str:
     return datetime.now().strftime("%d.%m.%Y %H:%M")
 
 
+def _cursor_agent_bin() -> str | None:
+    for name in ("agent", "cursor-agent"):
+        found = shutil.which(name)
+        if found:
+            return found
+    fallback = Path.home() / "AppData" / "Local" / "cursor-agent" / "agent.cmd"
+    if fallback.exists():
+        return str(fallback)
+    return None
+
+
+def _cursor_node_argv() -> list[str] | None:
+    versions = Path.home() / "AppData" / "Local" / "cursor-agent" / "versions"
+    if not versions.is_dir():
+        return None
+    found = [
+        path
+        for path in versions.iterdir()
+        if path.is_dir() and (path / "node.exe").is_file() and (path / "index.js").is_file()
+    ]
+    if not found:
+        return None
+    latest = max(found, key=lambda path: path.name)
+    return [str(latest / "node.exe"), str(latest / "index.js")]
+
+
+def _agent_argv(agent_bin: str, args: list[str]) -> list[str]:
+    node_argv = _cursor_node_argv()
+    if node_argv:
+        return [*node_argv, *args]
+    if sys.platform == "win32" and agent_bin.lower().endswith((".cmd", ".bat")):
+        return ["cmd.exe", "/d", "/c", agent_bin, *args]
+    return [agent_bin, *args]
+
+
+def _agent_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env.setdefault("CURSOR_INVOKED_AS", "agent")
+    env.setdefault(
+        "NODE_COMPILE_CACHE",
+        str(Path.home() / "AppData" / "Local" / "cursor-compile-cache"),
+    )
+    return env
+
+
+def _run_hidden(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
+    kwargs: dict[str, Any] = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "timeout": timeout,
+        "cwd": str(PROJECT_ROOT),
+        "env": _agent_env(),
+    }
+    if sys.platform == "win32":
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    return subprocess.run(argv, **kwargs)
+
+
+def _cursor_agent_login_error(agent_bin: str) -> str | None:
+    try:
+        result = _run_hidden(_agent_argv(agent_bin, ["status"]), timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"Не удалось проверить вход в Cursor Agent: {exc}"
+    output = f"{result.stdout or ''}\n{result.stderr or ''}".strip()
+    if result.returncode != 0 or "not logged in" in output.lower():
+        return (
+            "Cursor Agent CLI не авторизован. В терминале выполните `agent login`, "
+            "войдите в аккаунт Cursor и повторите создание чек-листа."
+        )
+    return None
+
+
+def _checklist_run_prompt(title: str, checklist_id: str, project: str, task_text: str) -> str:
+    base = CHECKLIST_CURSOR_TEMPLATE.format(
+        title=title,
+        checklist_id=checklist_id,
+        project=project,
+    )
+    return (
+        f"{base}\n\n"
+        "Текст задачи:\n"
+        f"{task_text.strip()}\n\n"
+        "Правила оформления из skill qa-test-cases:\n"
+        "- Покрой позитивные, негативные сценарии и граничные значения.\n"
+        "- Таблица Markdown: ID, Название, Приоритет, Предусловия, Шаги воспроизведения, Ожидаемый результат.\n"
+        "- Один шаг — одно действие.\n"
+        "- Skill лежит в профиле пользователя: `~/.cursor/skills/qa-test-cases/SKILL.md`.\n"
+    )
+
+
+def _extract_checklist_markdown(output: str) -> str:
+    text = (output or "").replace("\r\n", "\n").strip()
+    if not text:
+        return ""
+    fenced = re.search(r"```(?:markdown|md)?\s*\n(\|.*?)```", text, flags=re.IGNORECASE | re.DOTALL)
+    if fenced:
+        text = fenced.group(1).strip()
+    match = re.search(r"^\|\s*ID\s*\|", text, flags=re.IGNORECASE | re.MULTILINE)
+    if not match:
+        return ""
+    table: list[str] = []
+    for line in text[match.start():].splitlines():
+        stripped = line.strip().strip("`")
+        if stripped.startswith("|"):
+            table.append(stripped)
+            continue
+        if table and not stripped:
+            continue
+        if table:
+            break
+    if len(table) < 3:
+        return ""
+    return "\n".join(table)
+
+
+def _write_checklist_content(checklist_id: str, content: str) -> None:
+    items = load_checklists()
+    item = _find_by_id(items, checklist_id)
+    if item is None:
+        raise ValueError("Чек-лист не найден.")
+    item["content"] = content
+    item["updated_at"] = _now_label()
+    save_checklists(items)
+
+
+def _run_cursor_checklist_agent(prompt: str) -> tuple[bool, str]:
+    agent_bin = _cursor_agent_bin()
+    if not agent_bin and not _cursor_node_argv():
+        return False, (
+            "Cursor Agent CLI не найден. Установите Cursor CLI и убедитесь, "
+            "что команда `agent` доступна в PATH."
+        )
+
+    if agent_bin:
+        login_error = _cursor_agent_login_error(agent_bin)
+        if login_error:
+            return False, login_error
+
+    prompt_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            suffix=".txt",
+            prefix="ucp-checklist-",
+            delete=False,
+        ) as prompt_file:
+            prompt_file.write(prompt)
+            prompt_path = Path(prompt_file.name)
+        launch_prompt = (
+            "Прочитай файл инструкции и выполни его полностью. "
+            f"Путь: {prompt_path}. "
+            "Обязательно сохрани Markdown-таблицу в поле content указанной записи "
+            "файла ucp/data/checklists.json. "
+            "В финальном ответе выведи ту же таблицу: первая строка начинается с | ID |."
+        )
+        argv = _agent_argv(
+            agent_bin or "",
+            [
+                "--print",
+                "--trust",
+                "--force",
+                "--sandbox",
+                "disabled",
+                "--workspace",
+                str(PROJECT_ROOT),
+                launch_prompt,
+            ],
+        )
+        try:
+            result = _run_hidden(argv, timeout=CURSOR_AGENT_TIMEOUT_SEC)
+        except subprocess.TimeoutExpired:
+            return False, f"Агент не завершил работу за {CURSOR_AGENT_TIMEOUT_SEC} с."
+        except OSError as exc:
+            return False, f"Не удалось запустить Cursor Agent: {exc}"
+    finally:
+        if prompt_path is not None:
+            try:
+                prompt_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    output = "\n".join(
+        part.strip() for part in (result.stdout or "", result.stderr or "") if part and part.strip()
+    )
+    if result.returncode != 0:
+        return False, output or f"Агент завершился с кодом {result.returncode}."
+    return True, output
+
+
+def _apply_checklist_fields(
+    current: dict[str, Any],
+    *,
+    title: str,
+    project: str,
+    mode: str,
+    task_input: str,
+    content: str,
+) -> None:
+    current["title"] = title.strip() or "Без названия"
+    current["project"] = project
+    current["mode"] = mode
+    current["task_input"] = task_input
+    current["content"] = content
+    current["updated_at"] = _now_label()
+
+
+def _split_markdown_row(line: str) -> list[str]:
+    text = line.strip()
+    if text.startswith("|"):
+        text = text[1:]
+    if text.endswith("|"):
+        text = text[:-1]
+    return [cell.strip() for cell in text.split("|")]
+
+
+def _is_markdown_separator(cells: list[str]) -> bool:
+    if not cells:
+        return False
+    return all(re.fullmatch(r":?-{3,}:?", cell.replace(" ", "")) for cell in cells)
+
+
+def _cell_markdown(value: str) -> str:
+    text = value.replace("<br />", "\n").replace("<br/>", "\n").replace("<br>", "\n")
+    return text.strip()
+
+
+def _checklist_table(content: str) -> tuple[str, pd.DataFrame | None]:
+    """Отделяет вводный текст от таблицы чек-листа."""
+    prose: list[str] = []
+    rows: list[list[str]] = []
+    seen_table = False
+    for line in content.replace("\r\n", "\n").splitlines():
+        if line.strip().startswith("|"):
+            seen_table = True
+            cells = _split_markdown_row(line)
+            if not cells or _is_markdown_separator(cells):
+                continue
+            rows.append(cells)
+            continue
+        if not seen_table:
+            prose.append(line)
+    if not rows:
+        return "\n".join(prose).strip(), None
+
+    headers = list(CHECKLIST_COLUMNS)
+    first = [cell.casefold() for cell in rows[0]]
+    if first[:1] == ["id"] or first == [name.casefold() for name in headers]:
+        headers = rows[0]
+        body = rows[1:]
+    else:
+        body = rows
+    width = len(headers)
+    normalized: list[list[str]] = []
+    for row in body:
+        cells = [_cell_markdown(cell) for cell in row]
+        if len(cells) < width:
+            cells.extend([""] * (width - len(cells)))
+        normalized.append(cells[:width])
+    if not normalized:
+        return "\n".join(prose).strip(), None
+    return "\n".join(prose).strip(), pd.DataFrame(normalized, columns=headers)
+
+
+def _render_checklist_preview(title: str, content: str) -> None:
+    prose, table = _checklist_table(content)
+    with st.container(border=True):
+        if prose:
+            st.markdown(prose)
+        else:
+            st.subheader(title.strip() or "Чек-лист")
+        if table is not None:
+            st.table(table, hide_index=True, alt="Таблица проверок чек-листа")
+        elif not prose:
+            st.markdown(content)
+
+
+def _checklist_markdown_export(title: str, content: str) -> str:
+    """Готовит валидный Markdown-файл с заголовком и шапкой таблицы."""
+    clean_title = title.strip() or "Чек-лист"
+    prose, table = _checklist_table(content)
+    parts: list[str] = []
+    if prose:
+        if not prose.lstrip().startswith("#"):
+            parts.append(f"# {clean_title}")
+        parts.append(prose)
+    else:
+        parts.append(f"# {clean_title}")
+
+    if table is not None:
+        headers = [str(col).replace("|", r"\|") for col in table.columns]
+        lines = [
+            "| " + " | ".join(headers) + " |",
+            "| " + " | ".join("---" for _ in headers) + " |",
+        ]
+        for row in table.itertuples(index=False, name=None):
+            cells = [
+                str(cell).replace("|", r"\|").replace("\n", "<br>")
+                for cell in row
+            ]
+            lines.append("| " + " | ".join(cells) + " |")
+        parts.append("\n".join(lines))
+    elif not prose and content.strip():
+        parts.append(content.strip())
+
+    return "\n\n".join(parts).strip() + "\n"
+
+
+def _checklist_md_filename(title: str) -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|\r\n]+', "_", title.strip())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ._")[:60]
+    return f"{cleaned or 'checklist'}.md"
+
+
+def _reload_checklist_content(checklist_id: str) -> str:
+    refreshed = load_checklists()
+    item = _find_by_id(refreshed, checklist_id)
+    if not item:
+        return ""
+    return str(item.get("content") or "")
+
+
 _AUTO_ISSUE_TITLE = re.compile(r"\s*\(\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}\)\s*$")
+_AUTO_CHECKLIST_TITLE = re.compile(r"^Новый чек-лист \(\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}\)$")
+
+CHECKLIST_LIST_CSS = """
+<style>
+[class*="st-key-cl_open_"] button {
+  white-space: normal;
+  height: auto;
+  min-height: 2.75rem;
+  border-radius: 1rem;
+  justify-content: flex-start;
+  text-align: left;
+}
+[class*="st-key-cl_open_"] button p {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-align: left;
+  line-height: 1.25;
+}
+</style>
+"""
 
 
 def _safe_filename(name: str, fallback: str = "item") -> str:
@@ -407,6 +772,18 @@ def _render_checklists_tab() -> None:
         st.error(f"Не удалось загрузить чек-листы: {exc}")
         return
 
+    renamed = False
+    for item in checklists:
+        if _AUTO_CHECKLIST_TITLE.match(str(item.get("title") or "")):
+            item["title"] = "Новый чек-лист"
+            st.session_state.pop(f"cl_title_{item.get('id')}", None)
+            renamed = True
+    if renamed:
+        try:
+            save_checklists(checklists)
+        except OSError as exc:
+            st.error(f"Не удалось обновить названия: {exc}")
+
     if "selected_checklist_id" not in st.session_state:
         st.session_state.selected_checklist_id = checklists[0]["id"] if checklists else None
 
@@ -417,7 +794,7 @@ def _render_checklists_tab() -> None:
         if st.button("+ Новый чек-лист", width="stretch", type="primary"):
             new_item = {
                 "id": new_checklist_id(),
-                "title": f"Новый чек-лист ({_now_label()})",
+                "title": "Новый чек-лист",
                 "project": "UCP",
                 "mode": "Создать по задаче (Cursor)",
                 "task_input": "",
@@ -439,13 +816,14 @@ def _render_checklists_tab() -> None:
             if st.session_state.selected_checklist_id not in ids:
                 st.session_state.selected_checklist_id = ids[0]
 
+            st.html(CHECKLIST_LIST_CSS)
             selected_for_delete: list[str] = []
             for item in checklists:
                 item_id = item.get("id")
                 if not item_id:
                     continue
                 is_active = item_id == st.session_state.selected_checklist_id
-                label = f"[{item.get('project', 'UCP')}] {item.get('title', 'Без названия')}"
+                label = str(item.get("title") or "Без названия").strip() or "Без названия"
                 c_chk, c_open = st.columns([1, 6], vertical_alignment="center")
                 with c_chk:
                     if st.checkbox(
@@ -513,6 +891,20 @@ def _render_checklists_tab() -> None:
             proj_idx = PROJECTS.index(current["project"]) if current.get("project") in PROJECTS else 0
             project = st.selectbox("Проект", PROJECTS, index=proj_idx, key=f"cl_proj_{cid}")
 
+        flash = st.session_state.pop("cl_agent_flash", None)
+        if isinstance(flash, tuple) and len(flash) == 2:
+            kind, message = flash
+            if kind == "success":
+                st.success(message)
+            elif kind == "warning":
+                st.warning(message)
+            else:
+                st.error(message)
+        agent_log = str(st.session_state.get(f"cl_agent_log_{cid}") or "").strip()
+        if agent_log:
+            with st.expander("Ответ агента Cursor", expanded=False):
+                st.code(agent_log[-6000:], language=None)
+
         task_input = str(current.get("task_input") or "")
         if mode == "Создать по задаче (Cursor)":
             task_input = st.text_area(
@@ -522,35 +914,141 @@ def _render_checklists_tab() -> None:
                 key=f"cl_task_{cid}",
                 placeholder="Вставьте описание из Jira, эндпоинт, контракт или требования в свободной форме…",
             )
+            st.caption("Введите текст задачи и нажмите «Создать чек-лист» — агент Cursor выполнит команду и запишет результат ниже.")
+            if st.button(
+                "Создать чек-лист",
+                type="primary",
+                width="stretch",
+                key=f"cl_gen_{cid}",
+                icon=":material/smart_toy:",
+            ):
+                if not str(task_input or "").strip():
+                    st.error("Введите описание задачи / требования.")
+                else:
+                    _apply_checklist_fields(
+                        current,
+                        title=title,
+                        project=project,
+                        mode=mode,
+                        task_input=task_input,
+                        content=str(current.get("content") or ""),
+                    )
+                    try:
+                        save_checklists(checklists)
+                    except OSError as exc:
+                        st.error(f"Не удалось сохранить описание задачи: {exc}")
+                    else:
+                        prompt = _checklist_run_prompt(
+                            title.strip() or str(current.get("title") or "Без названия"),
+                            cid,
+                            project,
+                            task_input,
+                        )
+                        with st.status("Агент Cursor составляет чек-лист…", expanded=True) as status_box:
+                            ok, agent_output = _run_cursor_checklist_agent(prompt)
+                            if agent_output:
+                                st.code(agent_output[-4000:], language=None)
+                            if ok:
+                                status_box.update(label="Агент завершил работу", state="complete")
+                            else:
+                                status_box.update(label="Не удалось создать чек-лист", state="error")
+                        st.session_state[f"cl_agent_log_{cid}"] = agent_output
+                        if not ok:
+                            st.error(agent_output or "Не удалось создать чек-лист.")
+                        else:
+                            try:
+                                new_content = _reload_checklist_content(cid)
+                                if not new_content.strip():
+                                    extracted = _extract_checklist_markdown(agent_output)
+                                    if extracted:
+                                        _write_checklist_content(cid, extracted)
+                                        new_content = extracted
+                            except (OSError, json.JSONDecodeError, ValueError) as exc:
+                                st.error(f"Агент завершил работу, но чек-лист не удалось сохранить: {exc}")
+                            else:
+                                st.session_state.pop(f"cl_content_{cid}", None)
+                                if new_content.strip():
+                                    st.session_state.cl_agent_flash = (
+                                        "success",
+                                        "Чек-лист создан и записан в поле ниже.",
+                                    )
+                                else:
+                                    st.session_state.cl_agent_flash = (
+                                        "warning",
+                                        "Агент завершил работу, но таблица чек-листа не найдена. Откройте «Ответ агента Cursor» и повторите запуск.",
+                                    )
+                                st.rerun()
 
-        content = st.text_area(
-            "Готовый чек-лист (произвольный текст или Markdown)",
-            value=str(current.get("content") or ""),
-            height=220,
-            key=f"cl_content_{cid}",
-            placeholder="Вставьте готовый чек-лист без жёсткого формата — или сгенерируйте его командой Cursor ниже…",
-        )
+        stored_content = str(current.get("content") or "")
+        if stored_content.strip():
+            _, preview_table = _checklist_table(stored_content)
+            preview_label = (
+                f"Готовый чек-лист ({len(preview_table)} проверок)"
+                if preview_table is not None
+                else "Готовый чек-лист"
+            )
+            with st.expander(preview_label, expanded=False):
+                _render_checklist_preview(title, stored_content)
+            with st.expander("Исходный текст чек-листа", expanded=False):
+                content = st.text_area(
+                    "Готовый чек-лист (произвольный текст или Markdown)",
+                    value=stored_content,
+                    height=220,
+                    key=f"cl_content_{cid}",
+                    placeholder="Вставьте готовый чек-лист без жёсткого формата — или создайте его кнопкой выше…",
+                )
+        else:
+            content = st.text_area(
+                "Готовый чек-лист (произвольный текст или Markdown)",
+                value=stored_content,
+                height=220,
+                key=f"cl_content_{cid}",
+                placeholder="Вставьте готовый чек-лист без жёсткого формата — или создайте его кнопкой выше…",
+            )
 
-        b_save, b_go = st.columns(2)
+        b_save, b_dl, b_go = st.columns(3)
         with b_save:
-            if st.button("Сохранить чек-лист", type="primary", width="stretch", key=f"cl_save_{cid}"):
-                current["title"] = title.strip() or "Без названия"
-                current["project"] = project
-                current["mode"] = mode
-                current["task_input"] = task_input
-                current["content"] = content
-                current["updated_at"] = _now_label()
+            if st.button("Сохранить чек-лист", width="stretch", key=f"cl_save_{cid}"):
+                _apply_checklist_fields(
+                    current,
+                    title=title,
+                    project=project,
+                    mode=mode,
+                    task_input=task_input,
+                    content=content,
+                )
                 try:
                     save_checklists(checklists)
                     st.success("Чек-лист сохранён.")
                 except OSError as exc:
                     st.error(f"Не удалось сохранить: {exc}")
 
+        with b_dl:
+            has_content = bool(content.strip())
+            md_bytes = (
+                _checklist_markdown_export(title, content).encode("utf-8")
+                if has_content
+                else b""
+            )
+            st.download_button(
+                "Скачать .md",
+                data=md_bytes,
+                file_name=_checklist_md_filename(title),
+                mime="text/markdown",
+                icon=":material/download:",
+                width="stretch",
+                disabled=not has_content,
+                key=f"cl_dl_md_{cid}",
+            )
+
         with b_go:
-            if st.button("Использовать в Postman →", width="stretch", key=f"cl_go_{cid}"):
-                st.session_state.postman_checklist_id = cid
-                st.session_state.qa_active_tab = "Коллекция Postman"
-                st.rerun()
+            st.button(
+                "Использовать в Postman →",
+                width="stretch",
+                key=f"cl_go_{cid}",
+                on_click=_open_checklist_in_postman,
+                args=(cid,),
+            )
 
         if mode == "Создать по задаче (Cursor)":
             with st.expander("Команда для чата Cursor (сгенерировать чек-лист по задаче)", expanded=False):
@@ -723,7 +1221,10 @@ def _render_postman_tab() -> None:
                     preview_text = str(chosen_cl.get("content") or chosen_cl.get("task_input") or "").strip()
                     if preview_text:
                         with st.expander("Посмотреть текст выбранного чек-листа", expanded=False):
-                            st.markdown(preview_text)
+                            _render_checklist_preview(
+                                str(chosen_cl.get("title") or "Чек-лист"),
+                                preview_text,
+                            )
         else:
             draft_text = st.text_area(
                 "Свой чек-лист (без формата)",
@@ -1055,6 +1556,12 @@ def _render_issues_tab() -> None:
                 width="stretch",
                 key=f"iss_dl_cmd_{iid}",
             )
+
+
+def _open_checklist_in_postman(checklist_id: str) -> None:
+    """Переключает вкладку до создания виджета: писать key после segmented_control нельзя."""
+    st.session_state.postman_checklist_id = checklist_id
+    st.session_state.qa_active_tab = TABS[1]
 
 
 def render() -> None:

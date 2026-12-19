@@ -9,15 +9,15 @@ from modules import checklist_postman
 ACTIVE_PAGE = "1. Чек-листы, Postman и задачи"
 DISABLED_PAGES = (
     "2. Разбор логов",
-    "3. Автотесты",
-    "4. Allure Отчеты",
+    "3. Allure Отчеты",
+    "4. Автотесты",
     "5. БД Инспектор",
 )
 
 
 def main() -> None:
     st.set_page_config(
-        page_title="QA-ассистент для тестирования проектов UCP/HERMES",
+        page_title="QA-ассистент",
         page_icon=":material/checklist:",
         layout="wide",
         initial_sidebar_state="expanded",
@@ -35,7 +35,7 @@ def main() -> None:
             )
 
     with st.container(border=True):
-        st.title("QA-ассистент для тестирования проектов UCP/HERMES")
+        st.title("QA-ассистент для тестирования")
         checklist_postman.render()
 
 
