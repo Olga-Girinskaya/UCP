@@ -1,14 +1,14 @@
-# Светлая тема в духе формы S7: серый фон, белые карточки, скруглённые поля.
-# Акцент темнее лайма со скриншота, чтобы белый текст на кнопках оставался контрастным.
+# Светлая тема в духе скриншотов: белые карточки, лаймовый акцент, мягкие скругления.
+# Лаймовый акцент #97BA1E: белый текст на кнопках читается слабее, чем на тёмно-зелёном.
 
 [theme]
 base = "light"
-primaryColor = "#3E7C14"
-backgroundColor = "#F3F4F6"
+primaryColor = "#97BA1E"
+backgroundColor = "#F7F8FA"
 secondaryBackgroundColor = "#FFFFFF"
 textColor = "#1A1A1A"
-linkColor = "#3D7314"
-borderColor = "#8B93A0"
+linkColor = "#5E8A0F"
+borderColor = "#E5E7EB"
 codeBackgroundColor = "#F3F4F6"
 codeTextColor = "#1A1A1A"
 
@@ -18,8 +18,8 @@ baseFontSize = 16
 baseFontWeight = 400
 linkUnderline = false
 
-baseRadius = "full"
-buttonRadius = "full"
+baseRadius = "medium"
+buttonRadius = "medium"
 showWidgetBorder = true
 showSidebarBorder = true
 
@@ -30,8 +30,8 @@ paddingBottom = "2rem"
 backgroundColor = "#FFFFFF"
 secondaryBackgroundColor = "#F3F4F6"
 textColor = "#1A1A1A"
-primaryColor = "#3E7C14"
-linkColor = "#3D7314"
-borderColor = "#8B93A0"
+primaryColor = "#97BA1E"
+linkColor = "#5E8A0F"
+borderColor = "#E5E7EB"
 codeBackgroundColor = "#F3F4F6"
 codeTextColor = "#1A1A1A"
