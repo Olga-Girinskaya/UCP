@@ -205,29 +205,54 @@ def _checklist_run_prompt(title: str, checklist_id: str, project: str, task_text
     )
 
 
+_CHECKLIST_HEADER_HINTS = ("название", "приоритет", "предусловия", "шаги", "ожидаемый")
+
+
+def _normalize_header_cell(cell: str) -> str:
+    return re.sub(r"[*_`#\s]+", " ", cell).strip().casefold()
+
+
+def _is_checklist_header(cells: list[str]) -> bool:
+    normalized = [_normalize_header_cell(cell) for cell in cells]
+    if any(cell == "id" or cell.startswith("id ") for cell in normalized):
+        return True
+    hits = sum(1 for hint in _CHECKLIST_HEADER_HINTS if any(hint in cell for cell in normalized))
+    return hits >= 2 or (hits >= 1 and len(cells) >= 4)
+
+
 def _extract_checklist_markdown(output: str) -> str:
+    """Находит в выводе агента самую большую таблицу с шапкой чек-листа.
+
+    Агент может обернуть таблицу в код-блок, добавить текст до и после и выделить шапку жирным,
+    поэтому ищем любой блок строк с `|`, а не только строку, начинающуюся с `| ID |`.
+    """
     text = (output or "").replace("\r\n", "\n").strip()
     if not text:
         return ""
-    fenced = re.search(r"```(?:markdown|md)?\s*\n(\|.*?)```", text, flags=re.IGNORECASE | re.DOTALL)
-    if fenced:
-        text = fenced.group(1).strip()
-    match = re.search(r"^\|\s*ID\s*\|", text, flags=re.IGNORECASE | re.MULTILINE)
-    if not match:
-        return ""
-    table: list[str] = []
-    for line in text[match.start():].splitlines():
-        stripped = line.strip().strip("`")
-        if stripped.startswith("|"):
-            table.append(stripped)
+    text = re.sub(r"^[ \t]*```[A-Za-z]*[ \t]*$", "", text, flags=re.MULTILINE)
+
+    blocks: list[list[str]] = []
+    current: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip().strip("`").strip()
+        if line.startswith("|") and line.count("|") >= 2:
+            current.append(line)
             continue
-        if table and not stripped:
+        if current:
+            blocks.append(current)
+            current = []
+    if current:
+        blocks.append(current)
+
+    best: list[str] = []
+    for block in blocks:
+        if len(block) < 3:
             continue
-        if table:
-            break
-    if len(table) < 3:
-        return ""
-    return "\n".join(table)
+        if not _is_checklist_header(_split_markdown_row(block[0])):
+            continue
+        if len(block) > len(best):
+            best = block
+    return "\n".join(best) if len(best) >= 3 else ""
 
 
 def _write_checklist_content(checklist_id: str, content: str) -> None:
@@ -313,12 +338,13 @@ def _apply_checklist_fields(
     mode: str,
     task_input: str,
     content: str,
+    content_field: str = "content",
 ) -> None:
     current["title"] = title.strip() or "Без названия"
     current["project"] = project
     current["mode"] = mode
     current["task_input"] = task_input
-    current["content"] = content
+    current[content_field] = content
     current["updated_at"] = _now_label()
 
 
@@ -565,6 +591,39 @@ ISSUE_PREVIEW_CSS = """
 [data-baseweb="tooltip"] p,
 [role="tooltip"] p {
   color: #1f2328 !important;
+}
+</style>
+"""
+
+ACTION_BUTTONS_CSS = """
+<style>
+[class*="st-key-cl_save_"] button,
+[class*="st-key-cl_dl_"] button,
+[class*="st-key-pm_save_"] button,
+[class*="st-key-pm_dl_"] button,
+[class*="st-key-iss_save_"] button,
+[class*="st-key-iss_dl_"] button {
+  background-color: rgba(151, 186, 30, 0.12) !important;
+  border: 1px solid #97BA1E !important;
+  color: #7D9D14 !important;
+}
+[class*="st-key-cl_save_"] button:hover:not(:disabled),
+[class*="st-key-cl_dl_"] button:hover:not(:disabled),
+[class*="st-key-pm_save_"] button:hover:not(:disabled),
+[class*="st-key-pm_dl_"] button:hover:not(:disabled),
+[class*="st-key-iss_save_"] button:hover:not(:disabled),
+[class*="st-key-iss_dl_"] button:hover:not(:disabled) {
+  background-color: rgba(151, 186, 30, 0.22) !important;
+  border-color: #7D9D14 !important;
+  color: #5E780E !important;
+}
+[class*="st-key-cl_save_"] button:disabled,
+[class*="st-key-cl_dl_"] button:disabled,
+[class*="st-key-pm_save_"] button:disabled,
+[class*="st-key-pm_dl_"] button:disabled,
+[class*="st-key-iss_save_"] button:disabled,
+[class*="st-key-iss_dl_"] button:disabled {
+  opacity: 0.45 !important;
 }
 </style>
 """
@@ -1012,6 +1071,7 @@ def _issue_run_prompt(
         f"Обязательные секции из skill {skill_name} в строгом порядке:\n"
         f"{sections_list}\n"
         f"- Skill лежит в `.cursor/skills/{skill_name}/SKILL.md`.\n"
+        "- Не записывай файлы проекта: выведи только готовый Markdown в финальном ответе.\n"
     )
 
 
@@ -1024,11 +1084,32 @@ def _extract_issue_markdown(output: str, scope: str) -> str:
         return fenced.group(1).strip() + "\n"
     match = re.search(r"^#\s*\[(?:Back|Front)\]\s+.+$", text, flags=re.IGNORECASE | re.MULTILINE)
     if match:
-        return text[match.start():].strip() + "\n"
+        return _trim_issue_markdown(text[match.start():])
     scope_match = re.search(rf"^#\s*{re.escape(scope)}\s+.+$", text, flags=re.IGNORECASE | re.MULTILINE)
     if scope_match:
-        return text[scope_match.start():].strip() + "\n"
+        return _trim_issue_markdown(text[scope_match.start():])
     return ""
+
+
+def _trim_issue_markdown(markdown_text: str) -> str:
+    """Отрезает пояснения агента, которые идут после последнего раздела шаблона."""
+    result: list[str] = []
+    section = ""
+    prev_blank = False
+    for line in markdown_text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("## "):
+            section = stripped[3:].strip().casefold()
+        elif (
+            prev_blank
+            and stripped
+            and section == "критерии приёмки"
+            and not re.match(r"^([-*]|\d+\.)\s", stripped)
+        ):
+            break
+        prev_blank = not stripped
+        result.append(line)
+    return "\n".join(result).rstrip() + "\n"
 
 
 def _run_cursor_issue_agent(prompt: str, issue_id: str, scope: str) -> tuple[bool, str]:
@@ -1038,11 +1119,6 @@ def _run_cursor_issue_agent(prompt: str, issue_id: str, scope: str) -> tuple[boo
             "Cursor Agent CLI не найден. Установите Cursor CLI и убедитесь, "
             "что команда `agent` доступна в PATH."
         )
-
-    if agent_bin:
-        login_error = _cursor_agent_login_error(agent_bin)
-        if login_error:
-            return False, login_error
 
     prompt_path: Path | None = None
     try:
@@ -1058,8 +1134,7 @@ def _run_cursor_issue_agent(prompt: str, issue_id: str, scope: str) -> tuple[boo
         launch_prompt = (
             "Прочитай файл инструкции и выполни его полностью. "
             f"Путь: {prompt_path}. "
-            f"Обязательно обнови поля title и formatted_text записи {issue_id} "
-            "в файле ucp/data/issues.json. "
+            "Не изменяй файлы проекта, в том числе ucp/data/issues.json. "
             f"В финальном ответе выведи готовый Markdown целиком, начиная с `# {scope} `."
         )
         argv = _agent_argv(
@@ -1092,6 +1167,9 @@ def _run_cursor_issue_agent(prompt: str, issue_id: str, scope: str) -> tuple[boo
         part.strip() for part in (result.stdout or "", result.stderr or "") if part and part.strip()
     )
     if result.returncode != 0:
+        login_error = _cursor_agent_login_error(agent_bin) if agent_bin else None
+        if login_error:
+            return False, login_error
         return False, output or f"Агент завершился с кодом {result.returncode}."
     return True, output
 
@@ -1270,6 +1348,181 @@ def build_issue_template(kind: str, scope: str, title: str, raw_input: str) -> s
     )
 
 
+_CHECKLIST_EDITOR_KEY_PREFIXES = (
+    "cl_title_",
+    "cl_proj_",
+    "cl_mode_",
+    "cl_task_",
+    "cl_md_",
+    "cl_manual_",
+)
+
+
+def _checklist_base_values(record: dict[str, Any]) -> dict[str, str]:
+    mode = str(record.get("mode") or "")
+    if mode not in ("Создать по задаче (Cursor)", "Вставить свой без формата"):
+        mode = "Создать по задаче (Cursor)"
+    return {
+        "title": str(record.get("title") or ""),
+        "project": str(record.get("project") or "UCP"),
+        "mode": mode,
+        "task_input": str(record.get("task_input") or ""),
+        "content": str(record.get("content") or ""),
+        "manual_content": str(record.get("manual_content") or ""),
+    }
+
+
+def _checklist_editor_values(cid: str, base: dict[str, str]) -> dict[str, str]:
+    return {
+        "title": str(st.session_state.get(f"cl_title_{cid}", base["title"]) or ""),
+        "project": str(st.session_state.get(f"cl_proj_{cid}", base["project"]) or "UCP"),
+        "mode": str(st.session_state.get(f"cl_mode_{cid}", base["mode"]) or base["mode"]),
+        "task_input": str(st.session_state.get(f"cl_task_{cid}", base["task_input"]) or ""),
+        "content": str(st.session_state.get(f"cl_md_{cid}", base["content"]) or ""),
+        "manual_content": str(st.session_state.get(f"cl_manual_{cid}", base["manual_content"]) or ""),
+    }
+
+
+_CHECKLIST_FIELD_LABELS = {
+    "title": "название",
+    "project": "проект",
+    "mode": "способ создания",
+    "task_input": "описание задачи",
+    "content": "текст чек-листа",
+    "manual_content": "текст чек-листа",
+}
+
+
+def _checklist_changed_labels(base: dict[str, str], values: dict[str, str]) -> list[str]:
+    seen: list[str] = []
+    for key, label in _CHECKLIST_FIELD_LABELS.items():
+        if values[key].strip() != base[key].strip() and label not in seen:
+            seen.append(label)
+    return seen
+
+
+def _checklist_has_unsaved(record: dict[str, Any]) -> bool:
+    cid = str(record.get("id") or "")
+    if not cid:
+        return False
+    base = _checklist_base_values(record)
+    values = _checklist_editor_values(cid, base)
+    return any(values[field].strip() != base[field].strip() for field in base)
+
+
+def _discard_checklist_editor_state(cid: str | None) -> None:
+    if not cid:
+        return
+    for prefix in _CHECKLIST_EDITOR_KEY_PREFIXES:
+        st.session_state.pop(f"{prefix}{cid}", None)
+    st.session_state.pop(f"cl_md_{cid}_synced", None)
+    st.session_state.pop(f"cl_manual_{cid}_synced", None)
+
+
+def _create_blank_checklist_record() -> dict[str, Any]:
+    now_label = _now_label()
+    return {
+        "id": new_checklist_id(),
+        "title": "Новый чек-лист",
+        "project": "UCP",
+        "mode": "Создать по задаче (Cursor)",
+        "task_input": "",
+        "content": "",
+        "created_at": now_label,
+        "updated_at": now_label,
+    }
+
+
+def _save_active_checklist() -> bool:
+    try:
+        checklists = load_checklists()
+        cid = st.session_state.get("selected_checklist_id")
+        record = _find_by_id(checklists, cid)
+        if record is None:
+            return False
+        values = _checklist_editor_values(str(record["id"]), _checklist_base_values(record))
+        record["title"] = values["title"].strip() or "Без названия"
+        record["project"] = values["project"]
+        record["mode"] = values["mode"]
+        record["task_input"] = values["task_input"]
+        record["content"] = values["content"]
+        record["manual_content"] = values["manual_content"]
+        record["updated_at"] = _now_label()
+        save_checklists(checklists)
+        return True
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
+def _apply_checklist_target(target: tuple[str, Any]) -> None:
+    kind, value = target
+    if kind == "new":
+        try:
+            checklists = load_checklists()
+            new_item = _create_blank_checklist_record()
+            checklists.insert(0, new_item)
+            save_checklists(checklists)
+            st.session_state.selected_checklist_id = new_item["id"]
+        except (OSError, json.JSONDecodeError) as exc:
+            st.session_state["cl_agent_flash"] = ("error", f"Не удалось создать чек-лист: {exc}")
+    elif kind == "checklist":
+        st.session_state.selected_checklist_id = value
+    elif kind == "tab":
+        _set_active_tab(value)
+
+
+@st.dialog("Несохранённые изменения")
+def _checklist_unsaved_dialog() -> None:
+    st.write("Вы выходите без сохранения. Хотите выйти или сохранить?")
+    c_out, c_save, c_stay = st.columns(3)
+    with c_out:
+        if st.button("Выйти без сохранения", width="stretch", key="cl_leave_discard"):
+            st.session_state["cl_leave_decision"] = "discard"
+            st.rerun()
+    with c_save:
+        if st.button("Сохранить", type="primary", width="stretch", key="cl_leave_save"):
+            st.session_state["cl_leave_decision"] = "save"
+            st.rerun()
+    with c_stay:
+        if st.button("Остаться", width="stretch", key="cl_leave_stay"):
+            st.session_state["cl_leave_decision"] = "stay"
+            st.rerun()
+
+
+def _cl_nav_or_confirm(target: tuple[str, Any], active_record: dict[str, Any] | None) -> bool:
+    """True — можно перейти сразу; False — открыто окно подтверждения."""
+    if active_record is None:
+        return True
+    if target == ("checklist", active_record.get("id")):
+        return True
+    if _checklist_has_unsaved(active_record):
+        st.session_state["cl_nav_target"] = target
+        _checklist_unsaved_dialog()
+        return False
+    return True
+
+
+def _handle_checklist_unsaved_decision() -> None:
+    """Обрабатывает выбор в окне «Несохранённые изменения» для чек-листов до отрисовки виджетов."""
+    decision = st.session_state.pop("cl_leave_decision", None)
+    target = st.session_state.pop("cl_nav_target", None)
+    if not decision or not target:
+        return
+    if decision == "stay":
+        if target[0] == "tab":
+            _set_active_tab(TABS[0])
+        return
+    if decision == "save" and not _save_active_checklist():
+        st.session_state["cl_agent_flash"] = ("error", "Не удалось сохранить чек-лист.")
+        if target[0] == "tab":
+            _set_active_tab(TABS[0])
+        return
+    old_cid = st.session_state.get("selected_checklist_id")
+    _discard_checklist_editor_state(old_cid)
+    st.session_state["cl_dirty"] = False
+    _apply_checklist_target(target)
+
+
 def _render_checklists_tab() -> None:
     try:
         checklists = load_checklists()
@@ -1292,29 +1545,21 @@ def _render_checklists_tab() -> None:
     if "selected_checklist_id" not in st.session_state:
         st.session_state.selected_checklist_id = checklists[0]["id"] if checklists else None
 
+    active_record = _find_by_id(checklists, st.session_state.selected_checklist_id)
     col_list, col_editor = st.columns([1, 2], gap="large")
 
     with col_list:
         st.markdown("**Сохранённые чек-листы**")
         if st.button("+ Новый чек-лист", width="stretch", type="primary"):
-            now_label = _now_label()
-            new_item = {
-                "id": new_checklist_id(),
-                "title": "Новый чек-лист",
-                "project": "UCP",
-                "mode": "Создать по задаче (Cursor)",
-                "task_input": "",
-                "content": "",
-                "created_at": now_label,
-                "updated_at": now_label,
-            }
-            checklists.insert(0, new_item)
-            try:
-                save_checklists(checklists)
-                st.session_state.selected_checklist_id = new_item["id"]
-                st.rerun()
-            except OSError as exc:
-                st.error(f"Не удалось сохранить: {exc}")
+            if _cl_nav_or_confirm(("new", None), active_record):
+                new_item = _create_blank_checklist_record()
+                checklists.insert(0, new_item)
+                try:
+                    save_checklists(checklists)
+                    st.session_state.selected_checklist_id = new_item["id"]
+                    st.rerun()
+                except OSError as exc:
+                    st.error(f"Не удалось сохранить: {exc}")
 
         if not checklists:
             st.info("Чек-листов пока нет. Нажмите «+ Новый чек-лист».")
@@ -1346,8 +1591,9 @@ def _render_checklists_tab() -> None:
                         type="primary" if is_active else "secondary",
                         width="stretch",
                     ):
-                        st.session_state.selected_checklist_id = item_id
-                        st.rerun()
+                        if _cl_nav_or_confirm(("checklist", item_id), active_record):
+                            st.session_state.selected_checklist_id = item_id
+                            st.rerun()
 
             delete_label = (
                 f"Удалить выбранные ({len(selected_for_delete)})"
@@ -1411,11 +1657,6 @@ def _render_checklists_tab() -> None:
                 st.warning(message)
             else:
                 st.error(message)
-        agent_log = str(st.session_state.get(f"cl_agent_log_{cid}") or "").strip()
-        if agent_log:
-            with st.expander("Ответ агента Cursor", expanded=False):
-                st.code(agent_log[-6000:], language=None)
-
         task_input = str(current.get("task_input") or "")
         if mode == "Создать по задаче (Cursor)":
             task_input = st.text_area(
@@ -1457,13 +1698,10 @@ def _render_checklists_tab() -> None:
                         )
                         with st.status("Агент Cursor составляет чек-лист…", expanded=True) as status_box:
                             ok, agent_output = _run_cursor_checklist_agent(prompt)
-                            if agent_output:
-                                st.code(agent_output[-4000:], language=None)
                             if ok:
                                 status_box.update(label="Агент завершил работу", state="complete")
                             else:
                                 status_box.update(label="Не удалось создать чек-лист", state="error")
-                        st.session_state[f"cl_agent_log_{cid}"] = agent_output
                         if not ok:
                             st.error(agent_output or "Не удалось создать чек-лист.")
                         else:
@@ -1477,7 +1715,8 @@ def _render_checklists_tab() -> None:
                             except (OSError, json.JSONDecodeError, ValueError) as exc:
                                 st.error(f"Агент завершил работу, но чек-лист не удалось сохранить: {exc}")
                             else:
-                                st.session_state.pop(f"cl_content_{cid}", None)
+                                st.session_state.pop(f"cl_md_{cid}", None)
+                                st.session_state.pop(f"cl_md_{cid}_synced", None)
                                 if new_content.strip():
                                     st.session_state.cl_agent_flash = (
                                         "success",
@@ -1486,40 +1725,71 @@ def _render_checklists_tab() -> None:
                                 else:
                                     st.session_state.cl_agent_flash = (
                                         "warning",
-                                        "Агент завершил работу, но таблица чек-листа не найдена. Откройте «Ответ агента Cursor» и повторите запуск.",
+                                        "Агент завершил работу, но таблица чек-листа не найдена. Проверьте описание задачи и повторите запуск.",
                                     )
                                 st.rerun()
 
-        stored_content = str(current.get("content") or "")
-        if stored_content.strip():
-            _, preview_table = _checklist_table(stored_content)
-            preview_label = (
-                f"Готовый чек-лист ({len(preview_table)} проверок)"
-                if preview_table is not None
-                else "Готовый чек-лист"
-            )
-            with st.expander(preview_label, expanded=False):
-                _render_checklist_preview(title, stored_content)
-            with st.expander("Исходный текст чек-листа", expanded=False):
+        is_cursor_mode = mode == "Создать по задаче (Cursor)"
+        content_field = "content" if is_cursor_mode else "manual_content"
+        stored_content = str(current.get(content_field) or "")
+        content_key = f"cl_md_{cid}" if is_cursor_mode else f"cl_manual_{cid}"
+        synced_key = f"{content_key}_synced"
+        if content_key not in st.session_state or st.session_state.get(synced_key) != stored_content:
+            st.session_state[content_key] = stored_content
+            st.session_state[synced_key] = stored_content
+
+        if is_cursor_mode:
+            if stored_content.strip():
+                _, preview_table = _checklist_table(stored_content)
+                preview_label = (
+                    f"Готовый чек-лист ({len(preview_table)} проверок)"
+                    if preview_table is not None
+                    else "Готовый чек-лист"
+                )
+                with st.expander(preview_label, expanded=False):
+                    _render_checklist_preview(title, stored_content)
+            else:
+                st.info("Готовый чек-лист появится здесь после нажатия «Создать чек-лист».")
+
+            with st.expander("Редактировать чек-лист в формате Markdown", expanded=False):
                 content = st.text_area(
-                    "Готовый чек-лист (произвольный текст или Markdown)",
-                    value=stored_content,
-                    height=220,
-                    key=f"cl_content_{cid}",
-                    placeholder="Вставьте готовый чек-лист без жёсткого формата — или создайте его кнопкой выше…",
+                    "Редактировать чек-лист в формате Markdown",
+                    height=260,
+                    key=content_key,
+                    label_visibility="collapsed",
+                    placeholder="Markdown-таблица чек-листа — появится после генерации или можно отредактировать вручную…",
                 )
         else:
             content = st.text_area(
-                "Готовый чек-лист (произвольный текст или Markdown)",
-                value=stored_content,
-                height=220,
-                key=f"cl_content_{cid}",
-                placeholder="Вставьте готовый чек-лист без жёсткого формата — или создайте его кнопкой выше…",
+                "Чек-лист (свободная форма)",
+                height=260,
+                key=content_key,
+                placeholder="Вставьте или напишите чек-лист в свободной форме…",
             )
 
-        b_save, b_dl, b_go = st.columns(3)
+        is_dirty = _checklist_has_unsaved(current)
+        st.session_state["cl_dirty"] = is_dirty
+        save_note = st.session_state.pop("cl_save_note", None)
+        if save_note:
+            st.success(save_note)
+
+        b_save, b_dl = st.columns(2)
         with b_save:
             if st.button("Сохранить чек-лист", width="stretch", key=f"cl_save_{cid}"):
+                saved_values = {
+                    "title": title.strip() or "Без названия",
+                    "project": project,
+                    "mode": mode,
+                    "task_input": task_input,
+                    "content": content if content_field == "content" else str(current.get("content") or ""),
+                    "manual_content": content if content_field == "manual_content" else str(current.get("manual_content") or ""),
+                }
+                changed_labels = _checklist_changed_labels(_checklist_base_values(current), saved_values)
+                saved_label = _now_label()
+                if changed_labels:
+                    save_message = f"Сохранено {saved_label}: " + ", ".join(changed_labels) + "."
+                else:
+                    save_message = f"Изменений не было, запись уже сохранена ({saved_label})."
                 _apply_checklist_fields(
                     current,
                     title=title,
@@ -1527,10 +1797,13 @@ def _render_checklists_tab() -> None:
                     mode=mode,
                     task_input=task_input,
                     content=content,
+                    content_field=content_field,
                 )
                 try:
                     save_checklists(checklists)
-                    st.success("Чек-лист сохранён.")
+                    st.session_state[synced_key] = content
+                    st.session_state["cl_save_note"] = save_message
+                    st.rerun()
                 except OSError as exc:
                     st.error(f"Не удалось сохранить: {exc}")
 
@@ -1568,15 +1841,6 @@ def _render_checklists_tab() -> None:
                         disabled=not has_content,
                         key=f"cl_dl_html_{cid}",
                     )
-
-        with b_go:
-            st.button(
-                "Использовать в Postman →",
-                width="stretch",
-                key=f"cl_go_{cid}",
-                on_click=_open_checklist_in_postman,
-                args=(cid,),
-            )
 
         if mode == "Создать по задаче (Cursor)":
             with st.expander("Команда для чата Cursor (сгенерировать чек-лист по задаче)", expanded=False):
@@ -1746,7 +2010,12 @@ def _render_postman_tab() -> None:
                         f"чек-лист «{chosen_cl.get('title', 'Без названия')}» "
                         f"(id: `{selected_cl_id}`) в `ucp/data/checklists.json`"
                     )
-                    preview_text = str(chosen_cl.get("content") or chosen_cl.get("task_input") or "").strip()
+                    preview_text = str(
+                        chosen_cl.get("content")
+                        or chosen_cl.get("manual_content")
+                        or chosen_cl.get("task_input")
+                        or ""
+                    ).strip()
                     if preview_text:
                         with st.expander("Посмотреть текст выбранного чек-листа", expanded=False):
                             _render_checklist_preview(
@@ -1804,6 +2073,7 @@ def _render_postman_tab() -> None:
                 file_name="ucp_cursor_postman_command.txt",
                 mime="text/plain",
                 width="stretch",
+                key=f"pm_dl_cmd_{collection['id']}",
             )
         with c_dl_json:
             try:
@@ -1814,8 +2084,8 @@ def _render_postman_tab() -> None:
                     data=export_bytes,
                     file_name=f"{_safe_filename(collection_name, 'collection')}_postman.json",
                     mime="application/json",
-                    type="primary",
                     width="stretch",
+                    key=f"pm_dl_json_{collection['id']}",
                 )
             except (json.JSONDecodeError, ValueError) as exc:
                 st.error(f"Ошибка экспорта: {exc}")
@@ -1851,6 +2121,212 @@ def _render_postman_tab() -> None:
                             st.error(f"Не удалось сохранить: {exc}")
 
 
+_ISSUE_EDITOR_FIELDS = ("kind", "scope", "project", "title", "raw_input", "formatted_text")
+_ISSUE_EDITOR_KEY_NAMES = (
+    "kind",
+    "scope",
+    "proj",
+    "title",
+    "raw",
+    "fmt",
+    "last_raw",
+    "prev_kind",
+    "pending_title",
+    "pending_fmt",
+)
+
+
+def _blank_issue_draft() -> dict[str, Any]:
+    return {
+        "id": new_issue_id(),
+        "kind": "Баг",
+        "scope": "[Back]",
+        "project": "UCP",
+        "title": "",
+        "raw_input": "",
+        "formatted_text": "",
+        "updated_at": "",
+    }
+
+
+def _issue_base_values(record: dict[str, Any]) -> dict[str, str]:
+    """Значения записи в том виде, в котором они сохранены."""
+    kind = record.get("kind")
+    scope = record.get("scope")
+    project = record.get("project")
+    title = _clean_issue_title(str(record.get("title") or ""))
+    formatted = str(record.get("formatted_text") or "")
+    if title and formatted.strip():
+        formatted = _sync_title_in_markdown(scope if scope in ("[Back]", "[Front]") else "[Back]", title, formatted)
+    return {
+        "kind": kind if kind in ("Баг", "Задача") else "Баг",
+        "scope": scope if scope in ("[Back]", "[Front]") else "[Back]",
+        "project": project if project in PROJECTS else "UCP",
+        "title": title,
+        "raw_input": str(record.get("raw_input") or ""),
+        "formatted_text": formatted,
+    }
+
+
+def _issue_editor_values(iid: str, base: dict[str, str]) -> dict[str, str]:
+    """Текущие значения редактора (виджеты в session_state)."""
+    title = _clean_issue_title(str(st.session_state.get(f"iss_title_{iid}", base["title"]) or ""))
+    formatted = str(st.session_state.get(f"iss_fmt_{iid}", base["formatted_text"]) or "")
+    scope = st.session_state.get(f"iss_scope_{iid}") or base["scope"]
+    if title and formatted.strip():
+        formatted = _sync_title_in_markdown(scope, title, formatted)
+    return {
+        "kind": st.session_state.get(f"iss_kind_{iid}") or base["kind"],
+        "scope": scope,
+        "project": st.session_state.get(f"iss_proj_{iid}") or base["project"],
+        "title": title,
+        "raw_input": str(st.session_state.get(f"iss_raw_{iid}", base["raw_input"]) or ""),
+        "formatted_text": formatted,
+    }
+
+
+_ISSUE_FIELD_LABELS = {
+    "kind": "тип",
+    "scope": "область",
+    "project": "проект",
+    "title": "заголовок",
+    "raw_input": "описание",
+    "formatted_text": "готовый текст",
+}
+
+
+def _issue_changed_labels(base: dict[str, str], values: dict[str, str]) -> list[str]:
+    return [label for key, label in _ISSUE_FIELD_LABELS.items() if values[key].strip() != base[key].strip()]
+
+
+def _issue_has_unsaved(record: dict[str, Any]) -> bool:
+    iid = str(record.get("id") or "")
+    base = _issue_base_values(record)
+    values = _issue_editor_values(iid, base)
+    return any(values[field].strip() != base[field].strip() for field in _ISSUE_EDITOR_FIELDS)
+
+
+def _set_active_tab(name: str) -> None:
+    st.session_state["qa_active_tab"] = name
+    st.session_state["qa_active_tab__last"] = name
+    st.session_state["qa_prev_tab"] = name
+
+
+def _discard_issue_editor_state(iid: str | None) -> None:
+    """Сбрасывает виджеты редактора, чтобы запись загрузилась из сохранённых данных."""
+    if not iid:
+        return
+    for name in _ISSUE_EDITOR_KEY_NAMES:
+        st.session_state.pop(f"iss_{name}_{iid}", None)
+    for name in ("kind", "scope"):
+        st.session_state.pop(f"iss_{name}_{iid}__last", None)
+    st.session_state.pop(f"iss_agent_log_{iid}", None)
+
+
+def _apply_issue_target(target: tuple[str, Any]) -> None:
+    kind, value = target
+    if kind == "draft":
+        st.session_state["draft_issue"] = _blank_issue_draft()
+    elif kind == "issue":
+        st.session_state.pop("draft_issue", None)
+        st.session_state.selected_issue_id = value
+    elif kind == "tab":
+        st.session_state.pop("draft_issue", None)
+        _set_active_tab(value)
+
+
+def _persist_issue_values(issues: list[dict[str, Any]], record: dict[str, Any], is_draft: bool, values: dict[str, str]) -> bool:
+    effective = _resolve_issue_title(values["title"], values["formatted_text"])
+    if _validate_issue_by_rules(values["kind"], values["scope"], effective, values["formatted_text"]):
+        return False
+    record.update(
+        {
+            "kind": values["kind"],
+            "scope": values["scope"],
+            "project": values["project"],
+            "title": effective,
+            "raw_input": values["raw_input"],
+            "formatted_text": _sync_title_in_markdown(values["scope"], effective, values["formatted_text"]),
+            "updated_at": _now_label(),
+        }
+    )
+    if is_draft and not any(item.get("id") == record.get("id") for item in issues):
+        issues.insert(0, record)
+    save_issues(issues)
+    return True
+
+
+def _save_active_issue() -> bool:
+    try:
+        issues = load_issues()
+        draft = st.session_state.get("draft_issue")
+        if isinstance(draft, dict):
+            record, is_draft = draft, True
+        else:
+            record, is_draft = _find_by_id(issues, st.session_state.get("selected_issue_id")), False
+        if record is None:
+            return False
+        values = _issue_editor_values(str(record["id"]), _issue_base_values(record))
+        return _persist_issue_values(issues, record, is_draft, values)
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
+@st.dialog("Несохранённые изменения")
+def _unsaved_changes_dialog() -> None:
+    st.write("Вы выходите без сохранения. Хотите выйти или сохранить?")
+    c_out, c_save, c_stay = st.columns(3)
+    with c_out:
+        if st.button("Выйти без сохранения", width="stretch", key="iss_leave_discard"):
+            st.session_state["iss_leave_decision"] = "discard"
+            st.rerun()
+    with c_save:
+        if st.button("Сохранить", type="primary", width="stretch", key="iss_leave_save"):
+            st.session_state["iss_leave_decision"] = "save"
+            st.rerun()
+    with c_stay:
+        if st.button("Остаться", width="stretch", key="iss_leave_stay"):
+            st.session_state["iss_leave_decision"] = "stay"
+            st.rerun()
+
+
+def _nav_or_confirm(target: tuple[str, Any], active_record: dict[str, Any] | None) -> bool:
+    """True — можно перейти сразу; False — открыто окно подтверждения."""
+    if active_record is None:
+        return True
+    if target == ("issue", active_record.get("id")):
+        return True
+    if _issue_has_unsaved(active_record):
+        st.session_state["iss_nav_target"] = target
+        _unsaved_changes_dialog()
+        return False
+    return True
+
+
+def _handle_unsaved_decision() -> None:
+    """Обрабатывает выбор в окне «Несохранённые изменения» до отрисовки виджетов."""
+    decision = st.session_state.pop("iss_leave_decision", None)
+    target = st.session_state.pop("iss_nav_target", None)
+    if not decision or not target:
+        return
+    if decision == "stay":
+        if target[0] == "tab":
+            _set_active_tab(TABS[2])
+        return
+    if decision == "save" and not _save_active_issue():
+        st.session_state["iss_agent_flash"] = (
+            "warning",
+            "Не сохранено: шаблон не заполнен по правилам. Исправьте запись.",
+        )
+        if target[0] == "tab":
+            _set_active_tab(TABS[2])
+        return
+    draft = st.session_state.get("draft_issue")
+    old_iid = draft.get("id") if isinstance(draft, dict) else st.session_state.get("selected_issue_id")
+    _discard_issue_editor_state(old_iid)
+    _apply_issue_target(target)
+
+
 def _render_issues_tab() -> None:
     try:
         issues = load_issues()
@@ -1880,27 +2356,16 @@ def _render_issues_tab() -> None:
         st.session_state.selected_issue_id = issues[0]["id"] if issues else None
 
     col_list, col_editor = st.columns([1, 2], gap="large")
+    draft_issue = st.session_state.get("draft_issue")
+    is_draft = isinstance(draft_issue, dict)
+    active_record = draft_issue if is_draft else _find_by_id(issues, st.session_state.get("selected_issue_id"))
 
     with col_list:
         st.markdown("**Сохранённые задачи и баги**")
         if st.button("+ Новая задача / баг", width="stretch", type="primary"):
-            new_item = {
-                "id": new_issue_id(),
-                "kind": "Баг",
-                "scope": "[Back]",
-                "project": "UCP",
-                "title": "Новая запись",
-                "raw_input": "",
-                "formatted_text": "",
-                "updated_at": _now_label(),
-            }
-            issues.insert(0, new_item)
-            try:
-                save_issues(issues)
-                st.session_state.selected_issue_id = new_item["id"]
+            if _nav_or_confirm(("draft", None), active_record):
+                _apply_issue_target(("draft", None))
                 st.rerun()
-            except OSError as exc:
-                st.error(f"Не удалось сохранить: {exc}")
 
         if not issues:
             st.info("Записей пока нет. Нажмите «+ Новая задача / баг».")
@@ -1915,7 +2380,7 @@ def _render_issues_tab() -> None:
                 item_id = item.get("id")
                 if not item_id:
                     continue
-                is_active = item_id == st.session_state.selected_issue_id
+                is_active = (not is_draft) and (item_id == st.session_state.selected_issue_id)
                 is_bug = str(item.get("kind") or "Баг") == "Баг"
                 kind_mark = ":red[:material/bug_report:]" if is_bug else ":green[:material/task_alt:]"
                 kind_name = "баг" if is_bug else "задача"
@@ -1939,8 +2404,9 @@ def _render_issues_tab() -> None:
                         help=label if len(label) > 45 else None,
                         width="stretch",
                     ):
-                        st.session_state.selected_issue_id = item_id
-                        st.rerun()
+                        if _nav_or_confirm(("issue", item_id), active_record):
+                            _apply_issue_target(("issue", item_id))
+                            st.rerun()
 
             delete_label = (
                 f"Удалить выбранные ({len(selected_for_delete)})"
@@ -1966,14 +2432,17 @@ def _render_issues_tab() -> None:
                     st.error(f"Не удалось удалить: {exc}")
 
     with col_editor:
-        current = _find_by_id(issues, st.session_state.selected_issue_id)
+        current = draft_issue if is_draft else _find_by_id(issues, st.session_state.selected_issue_id)
         if not current:
             st.info("Выберите запись слева или создайте новую.")
             return
 
         iid = current["id"]
+        st.session_state["iss_dirty"] = _issue_has_unsaved(current)
         saved_at = str(current.get("updated_at") or "").strip()
-        if saved_at:
+        if is_draft:
+            st.caption("Черновик (не сохранён)")
+        elif saved_at:
             st.caption(f"Сохранено: {saved_at}")
         c1, c2, c3 = st.columns(3)
         with c1:
@@ -1996,23 +2465,35 @@ def _render_issues_tab() -> None:
 
         skill_name = _issue_skill_name(kind)
 
+        prev_kind_key = f"iss_prev_kind_{iid}"
+        saved_kind = current.get("kind") if current.get("kind") in ("Баг", "Задача") else "Баг"
+        if prev_kind_key not in st.session_state:
+            st.session_state[prev_kind_key] = kind
+        elif st.session_state[prev_kind_key] != kind:
+            st.session_state[prev_kind_key] = kind
+            if kind == saved_kind:
+                st.session_state[f"iss_fmt_{iid}"] = str(current.get("formatted_text") or "")
+            else:
+                st.session_state[f"iss_fmt_{iid}"] = ""
+
+        save_note = None
         flash = st.session_state.pop("iss_agent_flash", None)
         if isinstance(flash, tuple) and len(flash) == 2:
             flash_kind, flash_message = flash
             if flash_kind == "success":
-                st.success(flash_message)
+                save_note = flash_message
+            elif flash_kind == "hint":
+                st.markdown(f":red[{flash_message}]")
             elif flash_kind == "warning":
                 st.warning(flash_message)
             else:
                 st.error(flash_message)
-        agent_log = str(st.session_state.get(f"iss_agent_log_{iid}") or "").strip()
-        if agent_log:
-            with st.expander("Ответ агента Cursor", expanded=False):
-                st.code(agent_log[-6000:], language=None)
-
         pending_title = st.session_state.pop(f"iss_pending_title_{iid}", None)
         if pending_title is not None:
             st.session_state[f"iss_title_{iid}"] = pending_title
+        pending_fmt = st.session_state.pop(f"iss_pending_fmt_{iid}", None)
+        if pending_fmt is not None:
+            st.session_state[f"iss_fmt_{iid}"] = pending_fmt
         title = st.text_input(
             "Заголовок",
             value=str(current.get("title") or ""),
@@ -2065,7 +2546,7 @@ def _render_issues_tab() -> None:
                 current["raw_input"] = raw_input
                 current["updated_at"] = _now_label()
                 try:
-                    save_issues(issues)
+                    pass  # агент не записывает данные: сохранение только по кнопке «Сохранить»
                 except OSError as exc:
                     st.error(f"Не удалось сохранить описание: {exc}")
                 else:
@@ -2082,31 +2563,21 @@ def _render_issues_tab() -> None:
                         expanded=True,
                     ) as status_box:
                         ok, agent_output = _run_cursor_issue_agent(prompt, iid, scope)
-                        if agent_output:
-                            st.code(agent_output[-4000:], language=None)
                         if ok:
                             status_box.update(label="Агент завершил работу", state="complete")
                         else:
                             status_box.update(label="Не удалось оформить запись", state="error")
-                    st.session_state[f"iss_agent_log_{iid}"] = agent_output
                     if not ok:
                         st.error(agent_output or "Не удалось оформить запись.")
                     else:
                         try:
-                            refreshed_issues = load_issues()
-                            refreshed_item = _find_by_id(refreshed_issues, iid)
-                            new_fmt = str(refreshed_item.get("formatted_text") or "") if refreshed_item else ""
-                            if refreshed_item is not None:
-                                if not new_fmt.strip():
-                                    new_fmt = _extract_issue_markdown(agent_output, scope)
-                                final_title = _resolve_issue_title(title, new_fmt, derived_title)
-                                if new_fmt.strip() and final_title:
-                                    new_fmt = _sync_title_in_markdown(scope, final_title, new_fmt)
-                                refreshed_item["title"] = final_title or "Новая запись"
-                                refreshed_item["formatted_text"] = new_fmt
-                                refreshed_item["updated_at"] = _now_label()
-                                save_issues(refreshed_issues)
-                                st.session_state[f"iss_pending_title_{iid}"] = refreshed_item["title"]
+                            new_fmt = _extract_issue_markdown(agent_output, scope)
+                            final_title = _resolve_issue_title(title, new_fmt, derived_title)
+                            if new_fmt.strip() and final_title:
+                                new_fmt = _sync_title_in_markdown(scope, final_title, new_fmt)
+                            if final_title:
+                                st.session_state[f"iss_pending_title_{iid}"] = final_title
+                            st.session_state[f"iss_pending_fmt_{iid}"] = new_fmt
                         except (OSError, json.JSONDecodeError) as exc:
                             st.error(f"Агент завершил работу, но запись не удалось прочитать: {exc}")
                         else:
@@ -2114,13 +2585,13 @@ def _render_issues_tab() -> None:
                             st.session_state[last_raw_key] = raw_input
                             if new_fmt.strip():
                                 st.session_state.iss_agent_flash = (
-                                    "success",
-                                    f"Оформлено по правилам `{skill_name}`.",
+                                    "hint",
+                                    "Чтобы применить изменения, нажмите «Сохранить». Если сохранять не нужно, просто выйди.",
                                 )
                             else:
                                 st.session_state.iss_agent_flash = (
                                     "warning",
-                                    "Агент завершил работу, но готовый текст не найден. Откройте «Ответ агента Cursor».",
+                                    "Агент завершил работу, но готовый текст не найден. Проверьте описание и повторите запуск.",
                                 )
                             st.rerun()
 
@@ -2174,6 +2645,8 @@ def _render_issues_tab() -> None:
         )
 
         st.html(ISSUE_PREVIEW_CSS)
+        if save_note:
+            st.success(save_note)
         b_save, b_dl = st.columns(2)
         with b_save:
             if validation_errors:
@@ -2202,6 +2675,20 @@ def _render_issues_tab() -> None:
                     key=f"iss_save_{iid}",
                 ):
                     synced_text = _sync_title_in_markdown(scope, clean_name, formatted_text)
+                    saved_values = {
+                        "kind": kind,
+                        "scope": scope,
+                        "project": project,
+                        "title": clean_name,
+                        "raw_input": raw_input,
+                        "formatted_text": synced_text,
+                    }
+                    changed_labels = _issue_changed_labels(_issue_base_values(current), saved_values)
+                    saved_label = _now_label()
+                    if changed_labels:
+                        save_message = f"Сохранено {saved_label}: " + ", ".join(changed_labels) + "."
+                    else:
+                        save_message = f"Изменений не было, запись уже сохранена ({saved_label})."
                     current["kind"] = kind
                     current["scope"] = scope
                     current["project"] = project
@@ -2209,11 +2696,16 @@ def _render_issues_tab() -> None:
                     current["raw_input"] = raw_input
                     current["formatted_text"] = synced_text
                     current["updated_at"] = _now_label()
+                    if is_draft:
+                        issues.insert(0, current)
                     try:
                         save_issues(issues)
+                        if is_draft:
+                            st.session_state.pop("draft_issue", None)
+                            st.session_state.selected_issue_id = current["id"]
                         st.session_state[last_raw_key] = raw_input
                         st.session_state[f"iss_pending_title_{iid}"] = clean_name
-                        st.success("Запись сохранена.")
+                        st.session_state.iss_agent_flash = ("success", save_message)
                         st.rerun()
                     except OSError as exc:
                         st.error(f"Не удалось сохранить: {exc}")
@@ -2301,14 +2793,10 @@ def _sticky_segmented_control(
     return str(st.session_state[last_key])
 
 
-def _open_checklist_in_postman(checklist_id: str) -> None:
-    """Переключает вкладку до создания виджета: писать key после segmented_control нельзя."""
-    st.session_state.postman_checklist_id = checklist_id
-    st.session_state.qa_active_tab = TABS[1]
-    st.session_state["qa_active_tab__last"] = TABS[1]
-
-
 def render() -> None:
+    _handle_unsaved_decision()
+    _handle_checklist_unsaved_decision()
+    st.html(ACTION_BUTTONS_CSS)
     selected_tab = _sticky_segmented_control(
         "Рабочая область",
         options=list(TABS),
@@ -2316,6 +2804,17 @@ def render() -> None:
         key="qa_active_tab",
         label_visibility="collapsed",
     )
+
+    prev_tab = st.session_state.get("qa_prev_tab", TABS[0])
+    st.session_state["qa_prev_tab"] = selected_tab
+    if prev_tab == TABS[2] and selected_tab != TABS[2] and st.session_state.get("iss_dirty"):
+        st.session_state["iss_nav_target"] = ("tab", selected_tab)
+        _unsaved_changes_dialog()
+    elif prev_tab == TABS[0] and selected_tab != TABS[0] and st.session_state.get("cl_dirty"):
+        st.session_state["cl_nav_target"] = ("tab", selected_tab)
+        _checklist_unsaved_dialog()
+    elif selected_tab != TABS[2]:
+        st.session_state.pop("draft_issue", None)
 
     if selected_tab == "Чек-листы":
         _render_checklists_tab()
