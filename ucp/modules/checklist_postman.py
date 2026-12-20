@@ -69,9 +69,9 @@ POSTMAN_CURSOR_TEMPLATE = """В проекте UCP обнови коллекци
 Перед любыми правками прочитай и выполни:
 - правило `.cursor/rules/ucp-development.mdc`
 - правило `.cursor/rules/ucp-bootstrap.mdc`
-- skill `qa-postman`
 - skill `postman-collection-tests`
-Если указания skill расходятся, для скриптов Tests ориентируйся на `postman-collection-tests`.
+- skill `qa-postman`
+Если указания расходятся, используй правило `qa-postman`.
 
 Контекст:
 - Файл коллекций: `ucp/data/collections.json`
@@ -330,6 +330,95 @@ def _run_cursor_checklist_agent(prompt: str) -> tuple[bool, str]:
     return True, output
 
 
+def _postman_run_prompt(
+    collection_name: str,
+    collection_id: str,
+    checklist_source: str,
+    checklist_text: str,
+    edits_block: str,
+) -> str:
+    base = POSTMAN_CURSOR_TEMPLATE.format(
+        collection_name=collection_name,
+        collection_id=collection_id,
+        checklist_source=checklist_source,
+        safe_export_name=_safe_filename(collection_name, "collection"),
+        edits_block=edits_block,
+    )
+    return (
+        f"{base}\n\n"
+        "Текст чек-листа:\n"
+        f"{checklist_text.strip()}\n"
+    )
+
+
+def _run_cursor_postman_agent(prompt: str, collection_id: str) -> tuple[bool, str]:
+    agent_bin = _cursor_agent_bin()
+    if not agent_bin and not _cursor_node_argv():
+        return False, (
+            "Cursor Agent CLI не найден. Установите Cursor CLI и убедитесь, "
+            "что команда `agent` доступна в PATH."
+        )
+
+    if agent_bin:
+        login_error = _cursor_agent_login_error(agent_bin)
+        if login_error:
+            return False, login_error.replace(
+                "повторите создание чек-листа.",
+                "повторите создание коллекции.",
+            )
+
+    prompt_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            suffix=".txt",
+            prefix="ucp-postman-",
+            delete=False,
+        ) as prompt_file:
+            prompt_file.write(prompt)
+            prompt_path = Path(prompt_file.name)
+        launch_prompt = (
+            "Прочитай файл инструкции и выполни его полностью. "
+            f"Путь: {prompt_path}. "
+            f"Обязательно сохрани коллекцию id `{collection_id}` в файле ucp/data/collections.json: "
+            "запиши Postman Collection v2.1 в поле postman и согласованный массив checks. "
+            "Не изменяй другие коллекции и другие файлы данных."
+        )
+        argv = _agent_argv(
+            agent_bin or "",
+            [
+                "--print",
+                "--trust",
+                "--force",
+                "--sandbox",
+                "disabled",
+                "--workspace",
+                str(PROJECT_ROOT),
+                launch_prompt,
+            ],
+        )
+        try:
+            result = _run_hidden(argv, timeout=CURSOR_AGENT_TIMEOUT_SEC)
+        except subprocess.TimeoutExpired:
+            return False, f"Агент не завершил работу за {CURSOR_AGENT_TIMEOUT_SEC} с."
+        except OSError as exc:
+            return False, f"Не удалось запустить Cursor Agent: {exc}"
+    finally:
+        if prompt_path is not None:
+            try:
+                prompt_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    output = "\n".join(
+        part.strip() for part in (result.stdout or "", result.stderr or "") if part and part.strip()
+    )
+    if result.returncode != 0:
+        return False, output or f"Агент завершился с кодом {result.returncode}."
+    return True, output
+
+
 def _apply_checklist_fields(
     current: dict[str, Any],
     *,
@@ -339,12 +428,15 @@ def _apply_checklist_fields(
     task_input: str,
     content: str,
     content_field: str = "content",
+    approved: bool | None = None,
 ) -> None:
     current["title"] = title.strip() or "Без названия"
     current["project"] = project
     current["mode"] = mode
     current["task_input"] = task_input
     current[content_field] = content
+    if approved is not None:
+        current["approved"] = bool(approved)
     current["updated_at"] = _now_label()
 
 
@@ -933,6 +1025,91 @@ def export_postman_payload(collection: dict[str, Any], checks: list[dict[str, An
     return build_postman_collection(str(collection.get("name") or "UCP Collection"), checks)
 
 
+def _exports_dir() -> Path:
+    return Path(__file__).resolve().parent.parent / "data" / "exports"
+
+
+def _sync_collection_requests(collection: dict[str, Any]) -> None:
+    """Согласует checks и postman после импорта или работы агента."""
+    postman = collection.get("postman")
+    if isinstance(postman, dict) and isinstance(postman.get("item"), list):
+        try:
+            _name, checks, document = parse_postman_collection(postman)
+        except ValueError:
+            checks = []
+            document = postman
+        else:
+            old_checked = {
+                str(item.get("id")): bool(item.get("is_checked"))
+                for item in collection.get("checks") or []
+                if isinstance(item, dict) and item.get("id")
+            }
+            for check in checks:
+                check_id = str(check.get("id") or "")
+                if check_id in old_checked:
+                    check["is_checked"] = old_checked[check_id]
+            collection["checks"] = checks
+            collection["postman"] = document
+            return
+    checks = collection.get("checks") if isinstance(collection.get("checks"), list) else []
+    if checks:
+        collection["postman"] = build_postman_collection(
+            str(collection.get("name") or "UCP Collection"),
+            checks,
+        )
+
+
+def _collection_download_block_reason(collection: dict[str, Any], checks: list[dict[str, Any]]) -> str:
+    if not checks:
+        return "Коллекция ещё не собрана. Выберите чек-лист и нажмите «Создать Postman коллекцию»."
+    for check in checks:
+        if not isinstance(check, dict):
+            return "В коллекции есть повреждённая запись запроса. Соберите коллекцию заново."
+        if not str(check.get("method") or "").strip() or not str(check.get("url") or "").strip():
+            return "В коллекции есть запрос без метода или URL. Соберите коллекцию заново."
+    try:
+        payload = export_postman_payload(collection, checks)
+    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+        return f"Не удалось подготовить JSON коллекции: {exc}"
+    items = payload.get("item")
+    if not isinstance(items, list) or not any(True for _folder, _item in _iter_request_items(items)):
+        return "В JSON коллекции нет запросов. Соберите коллекцию по чек-листу."
+    return ""
+
+
+def _write_collection_export(collection: dict[str, Any], checks: list[dict[str, Any]]) -> Path:
+    export_dir = _exports_dir()
+    export_dir.mkdir(parents=True, exist_ok=True)
+    payload = export_postman_payload(collection, checks)
+    path = export_dir / f"{_safe_filename(str(collection.get('name') or 'collection'), 'collection')}_postman.json"
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return path
+
+
+def _checklist_text_for_postman(
+    source_mode: str,
+    approved_checklists: list[dict[str, Any]],
+    selected_cl_id: str | None,
+    draft_text: str,
+) -> tuple[str, str]:
+    if source_mode == "Из сохранённых":
+        chosen = _find_by_id(approved_checklists, selected_cl_id)
+        if not chosen:
+            return "", "поле `checklist_draft` этой коллекции в `ucp/data/collections.json`"
+        text = str(
+            chosen.get("content")
+            or chosen.get("manual_content")
+            or chosen.get("task_input")
+            or ""
+        ).strip()
+        source = (
+            f"чек-лист «{chosen.get('title', 'Без названия')}» "
+            f"(id: `{chosen.get('id')}`) в `ucp/data/checklists.json`"
+        )
+        return text, source
+    return draft_text.strip(), "поле `checklist_draft` этой коллекции в `ucp/data/collections.json`"
+
+
 BUG_SECTIONS = (
     "Контекст",
     "Проблема",
@@ -1355,6 +1532,7 @@ _CHECKLIST_EDITOR_KEY_PREFIXES = (
     "cl_task_",
     "cl_md_",
     "cl_manual_",
+    "cl_approved_",
 )
 
 
@@ -1369,10 +1547,12 @@ def _checklist_base_values(record: dict[str, Any]) -> dict[str, str]:
         "task_input": str(record.get("task_input") or ""),
         "content": str(record.get("content") or ""),
         "manual_content": str(record.get("manual_content") or ""),
+        "approved": "1" if bool(record.get("approved")) else "0",
     }
 
 
 def _checklist_editor_values(cid: str, base: dict[str, str]) -> dict[str, str]:
+    approved_val = st.session_state.get(f"cl_approved_{cid}", base["approved"] == "1")
     return {
         "title": str(st.session_state.get(f"cl_title_{cid}", base["title"]) or ""),
         "project": str(st.session_state.get(f"cl_proj_{cid}", base["project"]) or "UCP"),
@@ -1380,6 +1560,7 @@ def _checklist_editor_values(cid: str, base: dict[str, str]) -> dict[str, str]:
         "task_input": str(st.session_state.get(f"cl_task_{cid}", base["task_input"]) or ""),
         "content": str(st.session_state.get(f"cl_md_{cid}", base["content"]) or ""),
         "manual_content": str(st.session_state.get(f"cl_manual_{cid}", base["manual_content"]) or ""),
+        "approved": "1" if bool(approved_val) else "0",
     }
 
 
@@ -1390,6 +1571,7 @@ _CHECKLIST_FIELD_LABELS = {
     "task_input": "описание задачи",
     "content": "текст чек-листа",
     "manual_content": "текст чек-листа",
+    "approved": "признак «Подтверждён»",
 }
 
 
@@ -1428,6 +1610,7 @@ def _create_blank_checklist_record() -> dict[str, Any]:
         "mode": "Создать по задаче (Cursor)",
         "task_input": "",
         "content": "",
+        "approved": False,
         "created_at": now_label,
         "updated_at": now_label,
     }
@@ -1447,6 +1630,7 @@ def _save_active_checklist() -> bool:
         record["task_input"] = values["task_input"]
         record["content"] = values["content"]
         record["manual_content"] = values["manual_content"]
+        record["approved"] = values["approved"] == "1"
         record["updated_at"] = _now_label()
         save_checklists(checklists)
         return True
@@ -1626,15 +1810,23 @@ def _render_checklists_tab() -> None:
 
         cid = current["id"]
         created_at = str(current.get("created_at") or current.get("updated_at") or "").strip()
-        if created_at:
-            st.caption(f"Создан: {created_at}")
+        c_meta, c_appr = st.columns([3, 1], vertical_alignment="center")
+        with c_meta:
+            if created_at:
+                st.caption(f"Создан: {created_at}")
+        with c_appr:
+            approved = st.checkbox(
+                "Подтверждён",
+                value=bool(current.get("approved")),
+                key=f"cl_approved_{cid}",
+            )
 
-        mode = st.segmented_control(
+        mode = _sticky_segmented_control(
             "Способ создания",
             options=["Создать по задаче (Cursor)", "Вставить свой без формата"],
             default=current.get("mode") if current.get("mode") in ("Создать по задаче (Cursor)", "Вставить свой без формата") else "Создать по задаче (Cursor)",
             key=f"cl_mode_{cid}",
-        ) or "Создать по задаче (Cursor)"
+        )
 
         c_title, c_proj = st.columns([3, 1])
         with c_title:
@@ -1783,6 +1975,7 @@ def _render_checklists_tab() -> None:
                     "task_input": task_input,
                     "content": content if content_field == "content" else str(current.get("content") or ""),
                     "manual_content": content if content_field == "manual_content" else str(current.get("manual_content") or ""),
+                    "approved": "1" if approved else "0",
                 }
                 changed_labels = _checklist_changed_labels(_checklist_base_values(current), saved_values)
                 saved_label = _now_label()
@@ -1798,6 +1991,7 @@ def _render_checklists_tab() -> None:
                     task_input=task_input,
                     content=content,
                     content_field=content_field,
+                    approved=approved,
                 )
                 try:
                     save_checklists(checklists)
@@ -1871,21 +2065,35 @@ def _render_postman_tab() -> None:
     if "selected_collection_id" not in st.session_state:
         st.session_state.selected_collection_id = collections[0]["id"] if collections else None
 
+    pending_mode = st.session_state.pop("postman_col_mode_pending", None)
+    if pending_mode in ("Выбрать / Импорт JSON", "Создать новую"):
+        st.session_state["postman_col_mode"] = pending_mode
+        st.session_state["postman_col_mode__last"] = pending_mode
+    if st.session_state.pop("pm_new_name_clear", False):
+        st.session_state["pm_new_name"] = ""
+
     # Шаг 1. Коллекция Postman
     with st.container(border=True):
         st.markdown("**1. Коллекция Postman**")
-        col_mode = st.segmented_control(
+        shell_flash = st.session_state.pop("pm_shell_flash", None)
+        if isinstance(shell_flash, str) and shell_flash.strip():
+            st.success(shell_flash, title="Коллекция создана")
+        col_mode = _sticky_segmented_control(
             "Режим коллекции",
             options=["Выбрать / Импорт JSON", "Создать новую"],
             default="Выбрать / Импорт JSON",
             key="postman_col_mode",
             label_visibility="collapsed",
-        ) or "Выбрать / Импорт JSON"
+        )
 
         if col_mode == "Создать новую":
             c_name, c_btn = st.columns([3, 1], vertical_alignment="bottom")
             with c_name:
-                new_name = st.text_input("Название новой коллекции", placeholder="Например: UCP Auth API")
+                new_name = st.text_input(
+                    "Название новой коллекции",
+                    placeholder="Например: UCP Auth API",
+                    key="pm_new_name",
+                )
             with c_btn:
                 if st.button("Создать", type="primary", width="stretch"):
                     name = new_name.strip()
@@ -1897,7 +2105,12 @@ def _render_postman_tab() -> None:
                         try:
                             save_collections(collections)
                             st.session_state.selected_collection_id = new_item["id"]
-                            st.success(f"Коллекция «{name}» создана.")
+                            st.session_state["postman_col_mode_pending"] = "Выбрать / Импорт JSON"
+                            st.session_state["pm_new_name_clear"] = True
+                            st.session_state["pm_shell_flash"] = (
+                                f"«{name}» сохранена и выбрана как текущая. "
+                                "Дальше выберите чек-лист и нажмите «Создать Postman коллекцию»."
+                            )
                             st.rerun()
                         except OSError as exc:
                             st.error(f"Не удалось сохранить: {exc}")
@@ -1914,6 +2127,9 @@ def _render_postman_tab() -> None:
                     format_func=lambda cid: labels[cid],
                 )
                 st.session_state.selected_collection_id = chosen_id
+                current = _find_by_id(collections, chosen_id)
+                request_count = len(current.get("checks") or []) if current else 0
+                st.caption(f"Текущая коллекция: «{labels[chosen_id]}». Запросов: {request_count}.")
             else:
                 st.info("Коллекций пока нет. Загрузите JSON ниже или создайте новую.")
                 st.session_state.selected_collection_id = None
@@ -1974,42 +2190,38 @@ def _render_postman_tab() -> None:
     # Шаг 2. Чек-лист и правки
     with st.container(border=True):
         st.markdown("**2. Чек-лист для генерации или правок**")
-        source_mode = st.segmented_control(
+        source_mode = _sticky_segmented_control(
             "Источник чек-листа",
             options=["Из сохранённых", "Вставить свой без формата"],
             default="Из сохранённых" if checklists else "Вставить свой без формата",
             key=f"pm_src_{collection['id']}",
             label_visibility="collapsed",
-        ) or "Вставить свой без формата"
+        )
 
-        checklist_source_desc = "поле `checklist_draft` этой коллекции в `ucp/data/collections.json`"
         selected_cl_id: str | None = None
+        draft_text = str(collection.get("checklist_draft") or "")
 
+        approved_checklists = [c for c in checklists if c.get("id") and bool(c.get("approved"))]
         if source_mode == "Из сохранённых":
-            if not checklists:
-                st.info("Сохранённых чек-листов пока нет. Создайте на вкладке «Чек-листы» или вставьте текст без формата.")
+            if not approved_checklists:
+                st.info("Подтверждённых чек-листов пока нет. Отметьте чек-лист как «Подтверждён» на вкладке «Чек-листы» или вставьте текст без формата.")
             else:
-                cl_ids = [c["id"] for c in checklists if c.get("id")]
+                cl_ids = [c["id"] for c in approved_checklists]
                 cl_labels = {
                     c["id"]: f"[{c.get('project', 'UCP')}] {c.get('title', 'Без названия')}"
-                    for c in checklists
-                    if c.get("id")
+                    for c in approved_checklists
                 }
                 default_cl = st.session_state.get("postman_checklist_id")
                 idx = cl_ids.index(default_cl) if default_cl in cl_ids else 0
                 selected_cl_id = st.selectbox(
-                    "Выберите сохранённый чек-лист",
+                    "Выберите подтверждённый чек-лист",
                     options=cl_ids,
                     index=idx,
                     format_func=lambda cid: cl_labels[cid],
                 )
                 st.session_state.postman_checklist_id = selected_cl_id
-                chosen_cl = _find_by_id(checklists, selected_cl_id)
+                chosen_cl = _find_by_id(approved_checklists, selected_cl_id)
                 if chosen_cl:
-                    checklist_source_desc = (
-                        f"чек-лист «{chosen_cl.get('title', 'Без названия')}» "
-                        f"(id: `{selected_cl_id}`) в `ucp/data/checklists.json`"
-                    )
                     preview_text = str(
                         chosen_cl.get("content")
                         or chosen_cl.get("manual_content")
@@ -2038,6 +2250,13 @@ def _render_postman_tab() -> None:
                 except OSError as exc:
                     st.error(f"Не удалось сохранить: {exc}")
 
+        checklist_text, checklist_source_desc = _checklist_text_for_postman(
+            source_mode,
+            approved_checklists,
+            selected_cl_id,
+            draft_text,
+        )
+
         edits_text = st.text_area(
             "Дополнительные правки / пожелания (необязательно)",
             value=str(collection.get("pending_edits") or ""),
@@ -2052,19 +2271,84 @@ def _render_postman_tab() -> None:
             except OSError:
                 pass
 
-    # Шаг 3. Команда Cursor и запросы коллекции
+    # Шаг 3. Создание коллекции и экспорт
     with st.container(border=True):
-        st.markdown("**3. Команда для чата Cursor и экспорт**")
-        edits_block = edits_text.strip() or "<допиши сюда, что изменить или добавить; если блок пустой — обнови коллекцию по чек-листу>"
-        cursor_cmd = POSTMAN_CURSOR_TEMPLATE.format(
-            collection_name=collection_name,
-            collection_id=collection["id"],
-            checklist_source=checklist_source_desc,
-            safe_export_name=_safe_filename(collection_name, "collection"),
-            edits_block=edits_block,
-        )
-        st.code(cursor_cmd, language=None)
+        st.markdown("**3. Создание коллекции и экспорт**")
+        flash = st.session_state.pop("pm_agent_flash", None)
+        if isinstance(flash, tuple) and len(flash) == 2:
+            kind, message = flash
+            if kind == "success":
+                st.success(message)
+            elif kind == "warning":
+                st.warning(message)
+            else:
+                st.error(message)
 
+        edits_block = edits_text.strip() or "<допиши сюда, что изменить или добавить; если блок пустой — обнови коллекцию по чек-листу>"
+        cursor_cmd = _postman_run_prompt(
+            collection_name,
+            str(collection["id"]),
+            checklist_source_desc,
+            checklist_text or "<текст чек-листа пуст>",
+            edits_block,
+        )
+        can_generate = bool(checklist_text.strip())
+        st.caption("Выберите чек-лист и нажмите «Создать Postman коллекцию» — агент Cursor соберёт запросы и запишет их в коллекцию.")
+        if st.button(
+            "Создать Postman коллекцию",
+            type="primary",
+            width="stretch",
+            key=f"pm_gen_{collection['id']}",
+            icon=":material/smart_toy:",
+            disabled=not can_generate,
+        ):
+            if source_mode != "Из сохранённых":
+                collection["checklist_draft"] = draft_text
+            collection["pending_edits"] = edits_text
+            try:
+                save_collections(collections)
+            except OSError as exc:
+                st.error(f"Не удалось сохранить чек-лист и правки: {exc}")
+            else:
+                with st.status("Агент Cursor собирает Postman коллекцию…", expanded=True) as status_box:
+                    ok, agent_output = _run_cursor_postman_agent(cursor_cmd, str(collection["id"]))
+                    if ok:
+                        status_box.update(label="Агент завершил работу", state="complete")
+                    else:
+                        status_box.update(label="Не удалось создать коллекцию", state="error")
+                if not ok:
+                    st.error(agent_output or "Не удалось создать коллекцию.")
+                else:
+                    try:
+                        collections = load_collections()
+                        refreshed = _find_by_id(collections, collection["id"])
+                        if refreshed is None:
+                            raise ValueError("Коллекция не найдена после работы агента.")
+                        _sync_collection_requests(refreshed)
+                        save_collections(collections)
+                        ready_checks = refreshed.get("checks") if isinstance(refreshed.get("checks"), list) else []
+                        block_reason = _collection_download_block_reason(refreshed, ready_checks)
+                        if not block_reason:
+                            _write_collection_export(refreshed, ready_checks)
+                    except (OSError, json.JSONDecodeError, ValueError) as exc:
+                        st.error(f"Агент завершил работу, но коллекцию не удалось сохранить: {exc}")
+                    else:
+                        if block_reason:
+                            st.session_state.pm_agent_flash = (
+                                "warning",
+                                "Агент завершил работу, но готовая коллекция не найдена. Проверьте чек-лист и повторите запуск.",
+                            )
+                        else:
+                            st.session_state.pm_agent_flash = (
+                                "success",
+                                f"Коллекция собрана: {len(ready_checks)} запросов. Можно скачать JSON.",
+                            )
+                        st.rerun()
+        if not can_generate:
+            st.caption("Сначала выберите подтверждённый чек-лист или вставьте свой текст.")
+
+        download_reason = _collection_download_block_reason(collection, checks)
+        collection_ready = not download_reason
         c_dl_cmd, c_dl_json = st.columns(2)
         with c_dl_cmd:
             st.download_button(
@@ -2077,7 +2361,7 @@ def _render_postman_tab() -> None:
             )
         with c_dl_json:
             try:
-                export_payload = export_postman_payload(collection, checks)
+                export_payload = export_postman_payload(collection, checks) if collection_ready else {}
                 export_bytes = json.dumps(export_payload, ensure_ascii=False, indent=2).encode("utf-8")
                 st.download_button(
                     "Скачать Postman Collection v2.1 (.json)",
@@ -2085,14 +2369,21 @@ def _render_postman_tab() -> None:
                     file_name=f"{_safe_filename(collection_name, 'collection')}_postman.json",
                     mime="application/json",
                     width="stretch",
+                    disabled=not collection_ready,
+                    help=download_reason or None,
                     key=f"pm_dl_json_{collection['id']}",
                 )
             except (json.JSONDecodeError, ValueError) as exc:
                 st.error(f"Ошибка экспорта: {exc}")
+        if download_reason:
+            st.info(download_reason)
+
+        with st.expander("Команда для чата Cursor (собрать коллекцию по чек-листу)", expanded=False):
+            st.code(cursor_cmd, language=None)
 
         st.markdown(f"**Запросы в коллекции ({len(checks)})**")
         if not checks:
-            st.caption("Запросов пока нет. Импортируйте JSON или запустите команду в Cursor.")
+            st.caption("Запросов пока нет. Импортируйте JSON или нажмите «Создать Postman коллекцию».")
         else:
             for idx, check in enumerate(checks):
                 check_id = str(check.get("id") or idx)
