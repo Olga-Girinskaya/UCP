@@ -7,6 +7,13 @@ import streamlit as st
 from modules import checklist_postman
 
 ACTIVE_PAGE = "1. Чек-листы, Postman и задачи"
+APP_TITLE_CSS = """
+<style>
+.st-key-app_title h1 {
+  text-align: center;
+}
+</style>
+"""
 DISABLED_PAGES = (
     "2. Разбор логов",
     "3. Allure Отчеты",
@@ -35,7 +42,9 @@ def main() -> None:
             )
 
     with st.container(border=True):
-        st.title("QA-ассистент для тестирования")
+        st.html(APP_TITLE_CSS)
+        with st.container(key="app_title"):
+            st.title("QA-ассистент для тестирования")
         checklist_postman.render()
 
 

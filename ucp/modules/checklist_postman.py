@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import html
 import json
 import os
 import re
@@ -94,7 +95,7 @@ POSTMAN_CURSOR_TEMPLATE = """В проекте UCP обнови коллекци
 ISSUE_CURSOR_TEMPLATE = """В проекте UCP оформи {kind_accusative} для разработчиков строго по правилам.
 
 Перед работой прочитай и выполни:
-- skill `qa-bugs`
+- skill `{skill_name}` (`.cursor/skills/{skill_name}/SKILL.md`)
 
 Контекст:
 - Файл данных: `ucp/data/issues.json`
@@ -103,9 +104,9 @@ ISSUE_CURSOR_TEMPLATE = """В проекте UCP оформи {kind_accusative} 
 
 Требования:
 1. Заголовок и имя файла начинаются строго с `{scope}` без слов «Баг» или «Задача».
-2. Соблюдай строгий порядок секций из skill `qa-bugs`. Не добавляй секции «Подсказки для реализации» и «Тест-идеи».
-3. Для бага не предлагай причину ошибки и способ её исправления.
-4. Запиши готовый Markdown в поле `formatted_text` записи в `ucp/data/issues.json` и при необходимости сохрани файл в `docs/`."""
+2. Соблюдай строгий порядок секций из skill `{skill_name}`. Не добавляй секции «Подсказки для реализации» и «Тест-идеи». Не добавляй от себя ссылки, в том числе на репозиторий Cursor и служебные ссылки; ссылки, которые пользователь указал в описании, сохраняй без изменений.
+{extra_rule}3. Сформируй короткий понятный заголовок (без префикса `{scope}`) и запиши его в поле `title`, а готовый Markdown — в поле `formatted_text` этой записи в `ucp/data/issues.json`.
+4. В финальном ответе выведи готовый Markdown целиком (начиная с `# {scope} ...`)."""
 
 
 def _now_label() -> str:
@@ -428,6 +429,64 @@ def _checklist_md_filename(title: str) -> str:
     return f"{cleaned or 'checklist'}.md"
 
 
+def _checklist_html_filename(title: str) -> str:
+    return _checklist_md_filename(title).removesuffix(".md") + ".html"
+
+
+def _checklist_html_export(title: str, content: str, created_at: str = "") -> str:
+    """Готовит автономный HTML-файл чек-листа с таблицей и оформлением."""
+    clean_title = title.strip() or "Чек-лист"
+    prose, table = _checklist_table(content)
+    parts: list[str] = [f"<h1>{html.escape(clean_title)}</h1>"]
+    if created_at.strip():
+        parts.append(f'<p class="meta">Создан: {html.escape(created_at.strip())}</p>')
+    if prose:
+        for block in prose.splitlines():
+            line = block.strip()
+            if line and not line.startswith("#"):
+                parts.append(f"<p>{_format_inline_html(line)}</p>")
+
+    if table is not None:
+        thead = "".join(f"<th>{html.escape(str(col))}</th>" for col in table.columns)
+        rows_html: list[str] = []
+        for row in table.itertuples(index=False, name=None):
+            tds = []
+            for cell in row:
+                lines = [_format_inline_html(part) for part in str(cell).split("\n")]
+                tds.append(f"<td>{'<br>'.join(lines)}</td>")
+            rows_html.append(f"<tr>{''.join(tds)}</tr>")
+        parts.append(
+            f"<table><thead><tr>{thead}</tr></thead><tbody>{''.join(rows_html)}</tbody></table>"
+        )
+    elif not prose and content.strip():
+        escaped_body = "<br>".join(html.escape(line) for line in content.strip().splitlines())
+        parts.append(f"<p>{escaped_body}</p>")
+
+    body = "\n    ".join(parts)
+    return (
+        "<!DOCTYPE html>\n"
+        '<html lang="ru">\n'
+        "<head>\n"
+        '  <meta charset="utf-8">\n'
+        f"  <title>{html.escape(clean_title)}</title>\n"
+        "  <style>\n"
+        "    body { font-family: Inter, -apple-system, Segoe UI, Roboto, sans-serif; color: #1f2328; max-width: 1120px; margin: 28px auto; padding: 0 20px; line-height: 1.5; }\n"
+        "    h1 { font-size: 1.5rem; margin: 0 0 6px 0; }\n"
+        "    .meta { color: #57606a; font-size: 0.9rem; margin: 0 0 18px 0; }\n"
+        "    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.92rem; }\n"
+        "    th, td { border: 1px solid #d0d7de; padding: 8px 10px; vertical-align: top; text-align: left; }\n"
+        "    th { background: #f6f8fa; font-weight: 600; }\n"
+        "    tr:nth-child(even) td { background: #fbfcfd; }\n"
+        "    code { background: #f6f8fa; padding: 1px 4px; border-radius: 4px; font-size: 0.88em; }\n"
+        "  </style>\n"
+        "</head>\n"
+        "<body>\n"
+        f"    {body}\n"
+        "</body>\n"
+        "</html>\n"
+    )
+
+
 def _reload_checklist_content(checklist_id: str) -> str:
     refreshed = load_checklists()
     item = _find_by_id(refreshed, checklist_id)
@@ -439,8 +498,94 @@ def _reload_checklist_content(checklist_id: str) -> str:
 _AUTO_ISSUE_TITLE = re.compile(r"\s*\(\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}\)\s*$")
 _AUTO_CHECKLIST_TITLE = re.compile(r"^Новый чек-лист \(\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}\)$")
 
+ISSUE_PREVIEW_CSS = """
+<style>
+.st-key-iss_preview_box h1 {
+  font-size: 1.25rem;
+  margin: 0.25rem 0 0.5rem 0;
+}
+.st-key-iss_preview_box [data-testid="stHeaderActionElements"],
+.st-key-iss_preview_box h1 a,
+.st-key-iss_preview_box h2 a,
+.st-key-iss_preview_box h3 a {
+  display: none !important;
+}
+.st-key-iss_preview_box h2 {
+  font-size: 1.05rem;
+  margin: 0.75rem 0 0.25rem 0;
+}
+.st-key-iss_preview_box h3 {
+  font-size: 0.95rem;
+  margin: 0.5rem 0 0.25rem 0;
+}
+.st-key-iss_preview_box p,
+.st-key-iss_preview_box li {
+  font-size: 0.9rem;
+}
+.st-key-iss_split_dl [data-testid="stHorizontalBlock"] {
+  gap: 0 !important;
+}
+.st-key-iss_split_dl [data-testid="stColumn"] {
+  padding: 0 !important;
+}
+.st-key-iss_split_dl [class*="st-key-iss_dl_md_"] button {
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+.st-key-iss_split_dl [class*="st-key-iss_dl_html_"] button {
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+  border-left: none !important;
+}
+[class*="st-key-iss_open_"] button {
+  white-space: normal;
+  height: auto;
+  min-height: 2.75rem;
+  border-radius: 1rem;
+  justify-content: flex-start;
+  text-align: left;
+}
+[class*="st-key-iss_open_"] button p {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-align: left;
+  line-height: 1.25;
+}
+[data-baseweb="tooltip"] > div,
+[role="tooltip"],
+[data-baseweb="tooltip"] [data-baseweb="block"] {
+  background-color: #ffffff !important;
+  color: #1f2328 !important;
+  border: 1px solid #d0d7de !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12) !important;
+}
+[data-baseweb="tooltip"] p,
+[role="tooltip"] p {
+  color: #1f2328 !important;
+}
+</style>
+"""
+
 CHECKLIST_LIST_CSS = """
 <style>
+.st-key-cl_split_dl [data-testid="stHorizontalBlock"] {
+  gap: 0 !important;
+}
+.st-key-cl_split_dl [data-testid="stColumn"] {
+  padding: 0 !important;
+}
+.st-key-cl_split_dl [class*="st-key-cl_dl_md_"] button {
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+.st-key-cl_split_dl [class*="st-key-cl_dl_html_"] button {
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+  border-left: none !important;
+}
 [class*="st-key-cl_open_"] button {
   white-space: normal;
   height: auto;
@@ -729,9 +874,370 @@ def export_postman_payload(collection: dict[str, Any], checks: list[dict[str, An
     return build_postman_collection(str(collection.get("name") or "UCP Collection"), checks)
 
 
+BUG_SECTIONS = (
+    "Контекст",
+    "Проблема",
+    "Шаги воспроизведения",
+    "Фактический результат",
+    "Ожидаемый результат",
+    "Окружение",
+    "Критерии приёмки",
+)
+TASK_SECTIONS = (
+    "Контекст",
+    "Цель",
+    "Ожидаемое поведение",
+    "Критерии приёмки",
+)
+FORBIDDEN_ISSUE_SECTIONS = (
+    "Подсказки для реализации",
+    "Тест-идеи",
+)
+
+PLACEHOLDER_ISSUE_TITLES = {"", "новая запись", "без названия", "краткая суть"}
+
+
+def _issue_skill_name(kind: str) -> str:
+    return "qa-bugs" if kind == "Баг" else "qa-tasks"
+
+
+def _clean_issue_title(title: str) -> str:
+    cleaned = re.sub(r"^\s*\[(Back|Front)\]\s*", "", (title or "").strip(), flags=re.IGNORECASE)
+    cleaned = re.sub(r"^(Баг|Задача)\s*[:\-–—]?\s*", "", cleaned, flags=re.IGNORECASE).strip()
+    return cleaned
+
+
+def _derive_issue_title(raw_input: str, current_title: str) -> str:
+    clean_current = _clean_issue_title(current_title)
+    if clean_current.casefold() not in PLACEHOLDER_ISSUE_TITLES:
+        return clean_current
+    for line in (raw_input or "").replace("\r\n", "\n").splitlines():
+        candidate = line.strip(" -•*\t")
+        if not candidate:
+            continue
+        candidate = _clean_issue_title(candidate)
+        if candidate:
+            return candidate[:100].strip()
+    return clean_current
+
+
+def _resolve_issue_title(user_title: str, formatted_text: str = "", fallback: str = "") -> str:
+    """Заголовок, введённый пользователем, не меняем; пустой заполняем из готового текста."""
+    own = _clean_issue_title(user_title)
+    if own.casefold() not in PLACEHOLDER_ISSUE_TITLES:
+        return own
+    from_md = _extract_title_from_markdown(formatted_text)
+    if from_md.casefold() not in PLACEHOLDER_ISSUE_TITLES:
+        return from_md
+    fallback_clean = _clean_issue_title(fallback)
+    return "" if fallback_clean.casefold() in PLACEHOLDER_ISSUE_TITLES else fallback_clean
+
+
+def _extract_title_from_markdown(formatted_text: str) -> str:
+    for line in (formatted_text or "").replace("\r\n", "\n").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            return _clean_issue_title(stripped.lstrip("#").strip())
+        break
+    return ""
+
+
+def _sync_title_in_markdown(scope: str, title: str, formatted_text: str) -> str:
+    text = (formatted_text or "").replace("\r\n", "\n")
+    if not text.strip():
+        return text
+    clean_title = _clean_issue_title(title) or "Краткая суть"
+    header = f"# {scope} {clean_title}"
+    lines = text.splitlines()
+    for idx, line in enumerate(lines):
+        if line.strip():
+            if line.strip().startswith("#"):
+                lines[idx] = header
+                return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
+            return f"{header}\n\n{text.lstrip()}"
+    return f"{header}\n"
+
+
+def _issue_cursor_command(
+    *,
+    kind: str,
+    scope: str,
+    project: str,
+    title: str,
+    issue_id: str,
+) -> str:
+    skill_name = _issue_skill_name(kind)
+    extra_rule = (
+        "3. Для бага не предлагай причину ошибки и способ её исправления.\n"
+        if kind == "Баг"
+        else ""
+    )
+    return ISSUE_CURSOR_TEMPLATE.format(
+        kind_accusative="баг-репорт" if kind == "Баг" else "задачу",
+        skill_name=skill_name,
+        title=_clean_issue_title(title) or "Новая запись",
+        issue_id=issue_id,
+        kind=kind,
+        scope=scope,
+        project=project,
+        extra_rule=extra_rule,
+    )
+
+
+def _issue_run_prompt(
+    *,
+    kind: str,
+    scope: str,
+    project: str,
+    title: str,
+    issue_id: str,
+    raw_input: str,
+) -> str:
+    skill_name = _issue_skill_name(kind)
+    base = _issue_cursor_command(
+        kind=kind,
+        scope=scope,
+        project=project,
+        title=title,
+        issue_id=issue_id,
+    )
+    sections = BUG_SECTIONS if kind == "Баг" else TASK_SECTIONS
+    sections_list = "\n".join(f"- ## {name}" for name in sections)
+    return (
+        f"{base}\n\n"
+        "Произвольное описание от QA:\n"
+        f"{raw_input.strip()}\n\n"
+        f"Обязательные секции из skill {skill_name} в строгом порядке:\n"
+        f"{sections_list}\n"
+        f"- Skill лежит в `.cursor/skills/{skill_name}/SKILL.md`.\n"
+    )
+
+
+def _extract_issue_markdown(output: str, scope: str) -> str:
+    text = (output or "").replace("\r\n", "\n").strip()
+    if not text:
+        return ""
+    fenced = re.search(r"```(?:markdown|md)?\s*\n(#\s*\[(?:Back|Front)\].*?)```", text, flags=re.IGNORECASE | re.DOTALL)
+    if fenced:
+        return fenced.group(1).strip() + "\n"
+    match = re.search(r"^#\s*\[(?:Back|Front)\]\s+.+$", text, flags=re.IGNORECASE | re.MULTILINE)
+    if match:
+        return text[match.start():].strip() + "\n"
+    scope_match = re.search(rf"^#\s*{re.escape(scope)}\s+.+$", text, flags=re.IGNORECASE | re.MULTILINE)
+    if scope_match:
+        return text[scope_match.start():].strip() + "\n"
+    return ""
+
+
+def _run_cursor_issue_agent(prompt: str, issue_id: str, scope: str) -> tuple[bool, str]:
+    agent_bin = _cursor_agent_bin()
+    if not agent_bin and not _cursor_node_argv():
+        return False, (
+            "Cursor Agent CLI не найден. Установите Cursor CLI и убедитесь, "
+            "что команда `agent` доступна в PATH."
+        )
+
+    if agent_bin:
+        login_error = _cursor_agent_login_error(agent_bin)
+        if login_error:
+            return False, login_error
+
+    prompt_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            suffix=".txt",
+            prefix="ucp-issue-",
+            delete=False,
+        ) as prompt_file:
+            prompt_file.write(prompt)
+            prompt_path = Path(prompt_file.name)
+        launch_prompt = (
+            "Прочитай файл инструкции и выполни его полностью. "
+            f"Путь: {prompt_path}. "
+            f"Обязательно обнови поля title и formatted_text записи {issue_id} "
+            "в файле ucp/data/issues.json. "
+            f"В финальном ответе выведи готовый Markdown целиком, начиная с `# {scope} `."
+        )
+        argv = _agent_argv(
+            agent_bin or "",
+            [
+                "--print",
+                "--trust",
+                "--force",
+                "--sandbox",
+                "disabled",
+                "--workspace",
+                str(PROJECT_ROOT),
+                launch_prompt,
+            ],
+        )
+        try:
+            result = _run_hidden(argv, timeout=CURSOR_AGENT_TIMEOUT_SEC)
+        except subprocess.TimeoutExpired:
+            return False, f"Агент не завершил работу за {CURSOR_AGENT_TIMEOUT_SEC} с."
+        except OSError as exc:
+            return False, f"Не удалось запустить Cursor Agent: {exc}"
+    finally:
+        if prompt_path is not None:
+            try:
+                prompt_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    output = "\n".join(
+        part.strip() for part in (result.stdout or "", result.stderr or "") if part and part.strip()
+    )
+    if result.returncode != 0:
+        return False, output or f"Агент завершился с кодом {result.returncode}."
+    return True, output
+
+
+def _validate_issue_by_rules(kind: str, scope: str, title: str, formatted_text: str) -> list[str]:
+    errors: list[str] = []
+    skill_name = _issue_skill_name(kind)
+    clean_title = _clean_issue_title(title)
+
+    if clean_title.casefold() in PLACEHOLDER_ISSUE_TITLES:
+        errors.append("Заполните поле «Заголовок» (без слов «Баг» и «Задача»).")
+
+    text = (formatted_text or "").replace("\r\n", "\n").strip()
+    if not text:
+        errors.append(f"Соберите готовый текст по правилам `{skill_name}`.")
+        return errors
+
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    first_line = lines[0] if lines else ""
+    if not first_line.startswith(f"# {scope} "):
+        errors.append(f"Первая строка готового текста должна начинаться с `# {scope} <Заголовок>`.")
+    else:
+        after_scope = first_line[len(f"# {scope} "):].strip()
+        if not after_scope or after_scope.casefold() in PLACEHOLDER_ISSUE_TITLES:
+            errors.append("В заголовке готового текста укажите суть после префикса.")
+        elif re.match(r"^(Баг|Задача)\b", after_scope, flags=re.IGNORECASE):
+            errors.append("Заголовок не должен начинаться со слов «Баг» или «Задача».")
+
+    found_sections = [
+        line[3:].strip()
+        for line in lines
+        if line.startswith("## ")
+    ]
+    found_lower = [s.casefold() for s in found_sections]
+
+    for forbidden in FORBIDDEN_ISSUE_SECTIONS:
+        if forbidden.casefold() in found_lower:
+            errors.append(f"Уберите запрещённую секцию `## {forbidden}`.")
+
+    if kind == "Задача" and "проблема" in found_lower:
+        errors.append("Для задачи по `qa-tasks` секция `## Проблема` не используется (включите её в `## Контекст`).")
+
+    expected = BUG_SECTIONS if kind == "Баг" else TASK_SECTIONS
+    missing = [sec for sec in expected if sec.casefold() not in found_lower]
+    if missing:
+        errors.append(
+            f"Не хватает секций по правилам `{skill_name}`: " + ", ".join(f"`## {s}`" for s in missing) + "."
+        )
+    else:
+        positions = [found_lower.index(sec.casefold()) for sec in expected]
+        if positions != sorted(positions):
+            errors.append(
+                f"Нарушен порядок секций по правилам `{skill_name}`: " + " → ".join(expected) + "."
+            )
+
+    return errors
+
+
+def _format_inline_html(text: str) -> str:
+    escaped = html.escape(text)
+    escaped = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
+    escaped = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", escaped)
+    return escaped
+
+
+def _issue_markdown_to_html_fragment(markdown_text: str) -> str:
+    """Преобразует Markdown задачи/бага в HTML-фрагмент (для экспорта и копирования с форматированием)."""
+    body_parts: list[str] = []
+    list_tag: str | None = None
+
+    def close_list() -> None:
+        nonlocal list_tag
+        if list_tag:
+            body_parts.append(f"</{list_tag}>")
+            list_tag = None
+
+    for raw_line in (markdown_text or "").replace("\r\n", "\n").splitlines():
+        line = raw_line.strip()
+        if not line:
+            close_list()
+            continue
+        if line.startswith("### "):
+            close_list()
+            body_parts.append(f"<h3>{_format_inline_html(line[4:].strip())}</h3>")
+            continue
+        if line.startswith("## "):
+            close_list()
+            body_parts.append(f"<h2>{_format_inline_html(line[3:].strip())}</h2>")
+            continue
+        if line.startswith("# "):
+            close_list()
+            body_parts.append(f"<h1>{_format_inline_html(line[2:].strip())}</h1>")
+            continue
+        ol_match = re.match(r"^\d+\.\s+(.+)$", line)
+        if ol_match:
+            if list_tag != "ol":
+                close_list()
+                list_tag = "ol"
+                body_parts.append("<ol>")
+            body_parts.append(f"<li>{_format_inline_html(ol_match.group(1))}</li>")
+            continue
+        ul_match = re.match(r"^[-*]\s+(.+)$", line)
+        if ul_match:
+            if list_tag != "ul":
+                close_list()
+                list_tag = "ul"
+                body_parts.append("<ul>")
+            body_parts.append(f"<li>{_format_inline_html(ul_match.group(1))}</li>")
+            continue
+        close_list()
+        body_parts.append(f"<p>{_format_inline_html(line)}</p>")
+
+    close_list()
+    return "\n    ".join(body_parts)
+
+
+def _issue_markdown_to_html(title: str, markdown_text: str) -> str:
+    """Преобразует Markdown задачи/бага в автономный HTML-документ."""
+    doc_title = html.escape(title or "Issue")
+    content_html = _issue_markdown_to_html_fragment(markdown_text)
+    return (
+        "<!DOCTYPE html>\n"
+        '<html lang="ru">\n'
+        "<head>\n"
+        '  <meta charset="utf-8">\n'
+        f"  <title>{doc_title}</title>\n"
+        "  <style>\n"
+        "    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; "
+        "max-width: 860px; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.55; color: #1f2328; }\n"
+        "    h1 { font-size: 1.4rem; border-bottom: 1px solid #d0d7de; padding-bottom: 0.4rem; }\n"
+        "    h2 { font-size: 1.1rem; margin-top: 1.25rem; color: #24292f; }\n"
+        "    h3 { font-size: 1rem; margin-top: 1rem; }\n"
+        "    code { background: #f6f8fa; padding: 0.15rem 0.35rem; border-radius: 4px; font-size: 0.9em; }\n"
+        "    ul, ol { padding-left: 1.5rem; }\n"
+        "    li { margin: 0.25rem 0; }\n"
+        "  </style>\n"
+        "</head>\n"
+        "<body>\n"
+        f"    {content_html}\n"
+        "</body>\n"
+        "</html>\n"
+    )
+
+
 def build_issue_template(kind: str, scope: str, title: str, raw_input: str) -> str:
-    clean_title = re.sub(r"^\s*\[(Back|Front)\]\s*", "", title.strip(), flags=re.IGNORECASE)
-    clean_title = re.sub(r"^(Баг|Задача)\s*[:\-–—]?\s*", "", clean_title, flags=re.IGNORECASE).strip()
+    clean_title = _derive_issue_title(raw_input, title)
     header = f"# {scope} {clean_title or 'Краткая суть'}"
     context_text = raw_input.strip() or "<опишите контекст>"
 
@@ -754,7 +1260,6 @@ def build_issue_template(kind: str, scope: str, title: str, raw_input: str) -> s
     return (
         f"{header}\n\n"
         f"## Контекст\n{context_text}\n\n"
-        "## Проблема\n<какую проблему решаем>\n\n"
         "## Цель\n<чего нужно достичь>\n\n"
         "## Ожидаемое поведение\n"
         "1. <поведение 1>\n"
@@ -792,6 +1297,7 @@ def _render_checklists_tab() -> None:
     with col_list:
         st.markdown("**Сохранённые чек-листы**")
         if st.button("+ Новый чек-лист", width="stretch", type="primary"):
+            now_label = _now_label()
             new_item = {
                 "id": new_checklist_id(),
                 "title": "Новый чек-лист",
@@ -799,7 +1305,8 @@ def _render_checklists_tab() -> None:
                 "mode": "Создать по задаче (Cursor)",
                 "task_input": "",
                 "content": "",
-                "updated_at": _now_label(),
+                "created_at": now_label,
+                "updated_at": now_label,
             }
             checklists.insert(0, new_item)
             try:
@@ -872,6 +1379,10 @@ def _render_checklists_tab() -> None:
             return
 
         cid = current["id"]
+        created_at = str(current.get("created_at") or current.get("updated_at") or "").strip()
+        if created_at:
+            st.caption(f"Создан: {created_at}")
+
         mode = st.segmented_control(
             "Способ создания",
             options=["Создать по задаче (Cursor)", "Вставить свой без формата"],
@@ -1030,16 +1541,33 @@ def _render_checklists_tab() -> None:
                 if has_content
                 else b""
             )
-            st.download_button(
-                "Скачать .md",
-                data=md_bytes,
-                file_name=_checklist_md_filename(title),
-                mime="text/markdown",
-                icon=":material/download:",
-                width="stretch",
-                disabled=not has_content,
-                key=f"cl_dl_md_{cid}",
+            html_bytes = (
+                _checklist_html_export(title, content, created_at=created_at).encode("utf-8")
+                if has_content
+                else b""
             )
+            with st.container(key="cl_split_dl"):
+                c_dl_md, c_dl_html = st.columns(2, gap=None)
+                with c_dl_md:
+                    st.download_button(
+                        "Скачать .md",
+                        data=md_bytes,
+                        file_name=_checklist_md_filename(title),
+                        mime="text/markdown",
+                        width="stretch",
+                        disabled=not has_content,
+                        key=f"cl_dl_md_{cid}",
+                    )
+                with c_dl_html:
+                    st.download_button(
+                        "Скачать .html",
+                        data=html_bytes,
+                        file_name=_checklist_html_filename(title),
+                        mime="text/html",
+                        width="stretch",
+                        disabled=not has_content,
+                        key=f"cl_dl_html_{cid}",
+                    )
 
         with b_go:
             st.button(
@@ -1381,6 +1909,7 @@ def _render_issues_tab() -> None:
             if st.session_state.selected_issue_id not in ids:
                 st.session_state.selected_issue_id = ids[0]
 
+            st.html(ISSUE_PREVIEW_CSS)
             selected_for_delete: list[str] = []
             for item in issues:
                 item_id = item.get("id")
@@ -1390,8 +1919,8 @@ def _render_issues_tab() -> None:
                 is_bug = str(item.get("kind") or "Баг") == "Баг"
                 kind_mark = ":red[:material/bug_report:]" if is_bug else ":green[:material/task_alt:]"
                 kind_name = "баг" if is_bug else "задача"
-                label = f"{item.get('scope', '[Back]')} {item.get('title', 'Без названия')}"
-                updated_at = str(item.get("updated_at") or "").strip()
+                item_title = _clean_issue_title(str(item.get("title") or "")) or "Новая запись"
+                label = f"{item.get('scope', '[Back]')} {item_title}"
                 c_chk, c_icon, c_open = st.columns([1, 1, 8], vertical_alignment="center")
                 with c_chk:
                     if st.checkbox(
@@ -1407,12 +1936,11 @@ def _render_issues_tab() -> None:
                         label,
                         key=f"iss_open_{item_id}",
                         type="primary" if is_active else "secondary",
+                        help=label if len(label) > 45 else None,
                         width="stretch",
                     ):
                         st.session_state.selected_issue_id = item_id
                         st.rerun()
-                    if updated_at:
-                        st.caption(updated_at)
 
             delete_label = (
                 f"Удалить выбранные ({len(selected_for_delete)})"
@@ -1449,131 +1977,345 @@ def _render_issues_tab() -> None:
             st.caption(f"Сохранено: {saved_at}")
         c1, c2, c3 = st.columns(3)
         with c1:
-            kind = st.segmented_control(
+            kind = _sticky_segmented_control(
                 "Тип",
                 options=["Баг", "Задача"],
                 default=current.get("kind") if current.get("kind") in ("Баг", "Задача") else "Баг",
                 key=f"iss_kind_{iid}",
-            ) or "Баг"
+            )
         with c2:
-            scope = st.segmented_control(
+            scope = _sticky_segmented_control(
                 "Область",
                 options=["[Back]", "[Front]"],
                 default=current.get("scope") if current.get("scope") in ("[Back]", "[Front]") else "[Back]",
                 key=f"iss_scope_{iid}",
-            ) or "[Back]"
+            )
         with c3:
             proj_idx = PROJECTS.index(current["project"]) if current.get("project") in PROJECTS else 0
             project = st.selectbox("Проект", PROJECTS, index=proj_idx, key=f"iss_proj_{iid}")
 
+        skill_name = _issue_skill_name(kind)
+
+        flash = st.session_state.pop("iss_agent_flash", None)
+        if isinstance(flash, tuple) and len(flash) == 2:
+            flash_kind, flash_message = flash
+            if flash_kind == "success":
+                st.success(flash_message)
+            elif flash_kind == "warning":
+                st.warning(flash_message)
+            else:
+                st.error(flash_message)
+        agent_log = str(st.session_state.get(f"iss_agent_log_{iid}") or "").strip()
+        if agent_log:
+            with st.expander("Ответ агента Cursor", expanded=False):
+                st.code(agent_log[-6000:], language=None)
+
+        pending_title = st.session_state.pop(f"iss_pending_title_{iid}", None)
+        if pending_title is not None:
+            st.session_state[f"iss_title_{iid}"] = pending_title
         title = st.text_input(
-            "Суть (без слов «Баг» и «Задача»)",
+            "Заголовок",
             value=str(current.get("title") or ""),
             key=f"iss_title_{iid}",
             placeholder="Например: 500 ошибка при передаче пустого параметра limit в GET /orders",
         )
 
+        raw_key = f"iss_raw_{iid}"
+        last_raw_key = f"iss_last_raw_{iid}"
+        if last_raw_key not in st.session_state:
+            st.session_state[last_raw_key] = str(current.get("raw_input") or "")
+
         raw_input = st.text_area(
-            "Произвольное описание (логи, шаги, заметки)",
+            f"Описание {'бага' if kind == 'Баг' else 'задачи'} (произвольный текст, логи, шаги)",
             value=str(current.get("raw_input") or ""),
             height=130,
-            key=f"iss_raw_{iid}",
-            placeholder="Напишите всё, что есть: что делали, какой ответ пришёл, URL, логи…",
+            key=raw_key,
+            placeholder="Вставьте произвольное описание: что делали, какой ответ пришёл, URL, логи… Шаблон соберётся автоматически.",
         )
 
-        if st.button("Собрать шаблон по правилам qa-bugs", width="content", key=f"iss_tpl_{iid}"):
-            generated = build_issue_template(kind, scope, title, raw_input)
-            current["formatted_text"] = generated
-            current["kind"] = kind
-            current["scope"] = scope
-            current["project"] = project
-            current["title"] = title.strip() or "Без названия"
-            current["raw_input"] = raw_input
-            current["updated_at"] = _now_label()
-            try:
-                save_issues(issues)
-                st.session_state[f"iss_fmt_{iid}"] = generated
-                st.rerun()
-            except OSError as exc:
-                st.error(f"Не удалось сохранить: {exc}")
+        if raw_input.strip() and raw_input != st.session_state[last_raw_key]:
+            st.session_state[last_raw_key] = raw_input
+            derived_title = _derive_issue_title(raw_input, title)
+            generated = build_issue_template(kind, scope, derived_title, raw_input)
+            if not _clean_issue_title(title) and derived_title:
+                st.session_state[f"iss_pending_title_{iid}"] = derived_title
+            st.session_state[f"iss_fmt_{iid}"] = generated
+            st.rerun()
 
-        formatted_text = st.text_area(
-            "Готовая задача / баг (можно редактировать)",
-            value=str(current.get("formatted_text") or ""),
-            height=260,
-            key=f"iss_fmt_{iid}",
-            placeholder="Здесь появится оформленный текст по шаблону qa-bugs…",
+        ai_label = (
+            f"Создать баг (Cursor · {skill_name})"
+            if kind == "Баг"
+            else f"Создать задачу (Cursor · {skill_name})"
         )
-
-        clean_name = re.sub(r"^\s*\[(Back|Front)\]\s*", "", title.strip(), flags=re.IGNORECASE)
-        file_name = f"{scope} {_safe_filename(clean_name or 'issue', 'issue')}.md"
-
-        b_save, b_dl = st.columns(2)
-        with b_save:
-            if st.button("Сохранить", type="primary", width="stretch", key=f"iss_save_{iid}"):
+        if st.button(
+            ai_label,
+            type="primary",
+            width="stretch",
+            key=f"iss_ai_{iid}",
+            icon=":material/smart_toy:",
+        ):
+            if not raw_input.strip():
+                st.error("Вставьте описание задачи или бага перед запуском агента.")
+            else:
+                derived_title = _derive_issue_title(raw_input, title) or "Новая запись"
                 current["kind"] = kind
                 current["scope"] = scope
                 current["project"] = project
-                current["title"] = title.strip() or "Без названия"
+                current["title"] = derived_title
                 current["raw_input"] = raw_input
-                current["formatted_text"] = formatted_text
                 current["updated_at"] = _now_label()
                 try:
                     save_issues(issues)
-                    st.success("Запись сохранена.")
                 except OSError as exc:
-                    st.error(f"Не удалось сохранить: {exc}")
-        with b_dl:
-            st.download_button(
-                "Скачать (.md)",
-                data=(formatted_text or "").encode("utf-8"),
-                file_name=file_name,
-                mime="text/markdown",
-                width="stretch",
-                disabled=not formatted_text.strip(),
-                key=f"iss_dl_{iid}",
+                    st.error(f"Не удалось сохранить описание: {exc}")
+                else:
+                    prompt = _issue_run_prompt(
+                        kind=kind,
+                        scope=scope,
+                        project=project,
+                        title=derived_title,
+                        issue_id=iid,
+                        raw_input=raw_input,
+                    )
+                    with st.status(
+                        f"Агент Cursor оформляет {'баг' if kind == 'Баг' else 'задачу'} по `{skill_name}`…",
+                        expanded=True,
+                    ) as status_box:
+                        ok, agent_output = _run_cursor_issue_agent(prompt, iid, scope)
+                        if agent_output:
+                            st.code(agent_output[-4000:], language=None)
+                        if ok:
+                            status_box.update(label="Агент завершил работу", state="complete")
+                        else:
+                            status_box.update(label="Не удалось оформить запись", state="error")
+                    st.session_state[f"iss_agent_log_{iid}"] = agent_output
+                    if not ok:
+                        st.error(agent_output or "Не удалось оформить запись.")
+                    else:
+                        try:
+                            refreshed_issues = load_issues()
+                            refreshed_item = _find_by_id(refreshed_issues, iid)
+                            new_fmt = str(refreshed_item.get("formatted_text") or "") if refreshed_item else ""
+                            if refreshed_item is not None:
+                                if not new_fmt.strip():
+                                    new_fmt = _extract_issue_markdown(agent_output, scope)
+                                final_title = _resolve_issue_title(title, new_fmt, derived_title)
+                                if new_fmt.strip() and final_title:
+                                    new_fmt = _sync_title_in_markdown(scope, final_title, new_fmt)
+                                refreshed_item["title"] = final_title or "Новая запись"
+                                refreshed_item["formatted_text"] = new_fmt
+                                refreshed_item["updated_at"] = _now_label()
+                                save_issues(refreshed_issues)
+                                st.session_state[f"iss_pending_title_{iid}"] = refreshed_item["title"]
+                        except (OSError, json.JSONDecodeError) as exc:
+                            st.error(f"Агент завершил работу, но запись не удалось прочитать: {exc}")
+                        else:
+                            st.session_state.pop(f"iss_fmt_{iid}", None)
+                            st.session_state[last_raw_key] = raw_input
+                            if new_fmt.strip():
+                                st.session_state.iss_agent_flash = (
+                                    "success",
+                                    f"Оформлено по правилам `{skill_name}`.",
+                                )
+                            else:
+                                st.session_state.iss_agent_flash = (
+                                    "warning",
+                                    "Агент завершил работу, но готовый текст не найден. Откройте «Ответ агента Cursor».",
+                                )
+                            st.rerun()
+
+        current_fmt_value = str(st.session_state.get(f"iss_fmt_{iid}", current.get("formatted_text") or ""))
+        if current_fmt_value.strip() and _clean_issue_title(title):
+            synced_fmt = _sync_title_in_markdown(scope, title, current_fmt_value)
+            if synced_fmt != current_fmt_value:
+                st.session_state[f"iss_fmt_{iid}"] = synced_fmt
+                current_fmt_value = synced_fmt
+
+        if current_fmt_value.strip():
+            preview_label = "Готовый баг" if kind == "Баг" else "Готовая задача"
+            with st.expander(preview_label, expanded=True):
+                st.html(ISSUE_PREVIEW_CSS)
+                with st.container(border=True, key="iss_preview_box"):
+                    st.markdown(current_fmt_value)
+            with st.expander("Редактировать исходный текст (.md)", expanded=False):
+                formatted_text = st.text_area(
+                    "Исходный текст (.md)",
+                    value=str(current.get("formatted_text") or ""),
+                    height=260,
+                    key=f"iss_fmt_{iid}",
+                    placeholder=f"Здесь появится оформленный текст по правилам {skill_name}…",
+                    label_visibility="collapsed",
+                )
+        else:
+            formatted_text = st.text_area(
+                "Готовая задача / баг (.md)",
+                value=str(current.get("formatted_text") or ""),
+                height=260,
+                key=f"iss_fmt_{iid}",
+                placeholder=f"Здесь появится оформленный текст по правилам {skill_name}…",
             )
+
+        effective_title = _resolve_issue_title(title, formatted_text)
+        validation_errors = _validate_issue_by_rules(kind, scope, effective_title, formatted_text)
+        validation_tooltip = (
+            ":red[Сохранение и скачивание заблокировано — шаблон не заполнен]"
+            if validation_errors
+            else None
+        )
+
+        clean_name = effective_title
+        base_file_name = f"{scope} {_safe_filename(clean_name or 'issue', 'issue')}"
+        md_file_name = f"{base_file_name}.md"
+        html_file_name = f"{base_file_name}.html"
+        html_bytes = (
+            _issue_markdown_to_html(f"{scope} {clean_name}".strip(), formatted_text).encode("utf-8")
+            if formatted_text.strip()
+            else b""
+        )
+
+        st.html(ISSUE_PREVIEW_CSS)
+        b_save, b_dl = st.columns(2)
+        with b_save:
+            if validation_errors:
+                c_save_btn, c_save_hint = st.columns([8, 1], vertical_alignment="center")
+                with c_save_btn:
+                    st.button(
+                        "Сохранить",
+                        type="primary",
+                        width="stretch",
+                        disabled=True,
+                        help=validation_tooltip,
+                        key=f"iss_save_{iid}",
+                    )
+                with c_save_hint:
+                    st.button(
+                        "",
+                        icon=":material/warning:",
+                        help=validation_tooltip,
+                        key=f"iss_val_hint_{iid}",
+                    )
+            else:
+                if st.button(
+                    "Сохранить",
+                    type="primary",
+                    width="stretch",
+                    key=f"iss_save_{iid}",
+                ):
+                    synced_text = _sync_title_in_markdown(scope, clean_name, formatted_text)
+                    current["kind"] = kind
+                    current["scope"] = scope
+                    current["project"] = project
+                    current["title"] = clean_name
+                    current["raw_input"] = raw_input
+                    current["formatted_text"] = synced_text
+                    current["updated_at"] = _now_label()
+                    try:
+                        save_issues(issues)
+                        st.session_state[last_raw_key] = raw_input
+                        st.session_state[f"iss_pending_title_{iid}"] = clean_name
+                        st.success("Запись сохранена.")
+                        st.rerun()
+                    except OSError as exc:
+                        st.error(f"Не удалось сохранить: {exc}")
+        with b_dl:
+            with st.container(key="iss_split_dl"):
+                c_dl_md, c_dl_html = st.columns(2, gap=None)
+                with c_dl_md:
+                    st.download_button(
+                        "Скачать .md",
+                        data=(formatted_text or "").encode("utf-8"),
+                        file_name=md_file_name,
+                        mime="text/markdown",
+                        width="stretch",
+                        disabled=bool(validation_errors),
+                        help=validation_tooltip,
+                        key=f"iss_dl_md_{iid}",
+                    )
+                with c_dl_html:
+                    st.download_button(
+                        "Скачать .html",
+                        data=html_bytes,
+                        file_name=html_file_name,
+                        mime="text/html",
+                        width="stretch",
+                        disabled=bool(validation_errors),
+                        help=validation_tooltip,
+                        key=f"iss_dl_html_{iid}",
+                    )
 
         if formatted_text.strip():
             with st.expander("Скопировать готовый текст", expanded=False):
                 st.code(formatted_text, language="markdown")
 
-        with st.expander("Команда для чата Cursor (оформить по правилам qa-bugs)", expanded=False):
-            cmd = ISSUE_CURSOR_TEMPLATE.format(
-                kind_accusative="баг-репорт" if kind == "Баг" else "задачу",
-                title=title.strip() or current.get("title") or "Без названия",
-                issue_id=iid,
+        with st.expander(f"Команда для чата Cursor (оформить по правилам {skill_name})", expanded=False):
+            cmd = _issue_cursor_command(
                 kind=kind,
                 scope=scope,
                 project=project,
+                title=title or str(current.get("title") or ""),
+                issue_id=iid,
             )
             st.code(cmd, language=None)
             st.download_button(
                 "Скачать команду (.txt)",
                 data=cmd.encode("utf-8"),
-                file_name="cursor_issue_command.txt",
+                file_name=f"cursor_{skill_name}_command.txt",
                 mime="text/plain",
                 width="stretch",
                 key=f"iss_dl_cmd_{iid}",
             )
 
 
+def _keep_segmented_selection(widget_key: str, last_key: str, default: str) -> None:
+    val = st.session_state.get(widget_key)
+    if val is None:
+        st.session_state[widget_key] = st.session_state.get(last_key, default)
+    else:
+        st.session_state[last_key] = val
+
+
+def _sticky_segmented_control(
+    label: str,
+    options: list[str],
+    *,
+    default: str,
+    key: str,
+    label_visibility: str = "visible",
+) -> str:
+    last_key = f"{key}__last"
+    if last_key not in st.session_state:
+        st.session_state[last_key] = default
+    if key not in st.session_state or st.session_state[key] is None:
+        st.session_state[key] = st.session_state[last_key]
+    value = st.segmented_control(
+        label,
+        options=options,
+        key=key,
+        label_visibility=label_visibility,
+        on_change=_keep_segmented_selection,
+        args=(key, last_key, default),
+    )
+    if value is not None:
+        st.session_state[last_key] = value
+        return value
+    return str(st.session_state[last_key])
+
+
 def _open_checklist_in_postman(checklist_id: str) -> None:
     """Переключает вкладку до создания виджета: писать key после segmented_control нельзя."""
     st.session_state.postman_checklist_id = checklist_id
     st.session_state.qa_active_tab = TABS[1]
+    st.session_state["qa_active_tab__last"] = TABS[1]
 
 
 def render() -> None:
-    if "qa_active_tab" not in st.session_state:
-        st.session_state.qa_active_tab = TABS[0]
-
-    selected_tab = st.segmented_control(
+    selected_tab = _sticky_segmented_control(
         "Рабочая область",
         options=list(TABS),
+        default=TABS[0],
         key="qa_active_tab",
         label_visibility="collapsed",
-    ) or TABS[0]
+    )
 
     if selected_tab == "Чек-листы":
         _render_checklists_tab()

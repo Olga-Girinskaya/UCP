@@ -35,24 +35,6 @@
       "task_input": "уметь создавать профиль успех\nбез фамилия нелья ошибка 404 код тест",
       "content": "",
       "updated_at": "18.12.2026 23:40"
-    },
-    {
-      "id": "54b8e09f-953a-45bd-88d5-739de1ebc128",
-      "title": "Новый чек-лист",
-      "project": "HERMES",
-      "mode": "Создать по задаче (Cursor)",
-      "task_input": "",
-      "content": "",
-      "updated_at": "18.12.2026 23:06"
-    },
-    {
-      "id": "6c0aef1d-3084-4a01-abca-ad3a002e69f1",
-      "title": "Новый чек-лист",
-      "project": "UCP",
-      "mode": "Создать по задаче (Cursor)",
-      "task_input": "",
-      "content": "",
-      "updated_at": "18.12.2026 22:57"
     }
   ]
 }
