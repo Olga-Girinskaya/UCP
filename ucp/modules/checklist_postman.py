@@ -336,6 +336,8 @@ def _postman_run_prompt(
     checklist_source: str,
     checklist_text: str,
     edits_block: str,
+    *,
+    include_checklist_text: bool = True,
 ) -> str:
     base = POSTMAN_CURSOR_TEMPLATE.format(
         collection_name=collection_name,
@@ -344,6 +346,8 @@ def _postman_run_prompt(
         safe_export_name=_safe_filename(collection_name, "collection"),
         edits_block=edits_block,
     )
+    if not include_checklist_text:
+        return base
     return (
         f"{base}\n\n"
         "Текст чек-листа:\n"
@@ -500,6 +504,38 @@ def _checklist_table(content: str) -> tuple[str, pd.DataFrame | None]:
 def _render_checklist_preview(title: str, content: str) -> None:
     prose, table = _checklist_table(content)
     with st.container(border=True):
+        st.markdown(
+            """
+            <style>
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ucp-checklist-preview) {
+                font-size: 0.82rem;
+                line-height: 1.4;
+            }
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ucp-checklist-preview) [data-testid="stMarkdownContainer"] p,
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ucp-checklist-preview) [data-testid="stMarkdownContainer"] li {
+                font-size: 0.82rem;
+                line-height: 1.4;
+            }
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ucp-checklist-preview) [data-testid="stMarkdownContainer"] code {
+                font-size: 0.78rem;
+            }
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ucp-checklist-preview) h1,
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ucp-checklist-preview) h2,
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ucp-checklist-preview) h3 {
+                font-size: 1.05rem;
+                line-height: 1.3;
+            }
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ucp-checklist-preview) [data-testid="stTable"] table,
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ucp-checklist-preview) [data-testid="stTable"] th,
+            div[data-testid="stVerticalBlockBorderWrapper"]:has(.ucp-checklist-preview) [data-testid="stTable"] td {
+                font-size: 0.8rem;
+                line-height: 1.35;
+            }
+            </style>
+            <div class="ucp-checklist-preview"></div>
+            """,
+            unsafe_allow_html=True,
+        )
         if prose:
             st.markdown(prose)
         else:
@@ -2404,6 +2440,11 @@ def _render_postman_tab() -> None:
             draft_text,
         )
 
+        clear_ids = st.session_state.get("pm_edits_clear_ids")
+        if isinstance(clear_ids, set) and str(collection["id"]) in clear_ids:
+            clear_ids.discard(str(collection["id"]))
+            st.session_state[f"pm_edits_{collection['id']}"] = ""
+
         edits_text = st.text_area(
             "Дополнительные правки / пожелания (необязательно)",
             value=str(collection.get("pending_edits") or ""),
@@ -2438,6 +2479,7 @@ def _render_postman_tab() -> None:
             checklist_source_desc,
             checklist_text or "<текст чек-листа пуст>",
             edits_block,
+            include_checklist_text=False,
         )
         can_generate = bool(checklist_text.strip())
         st.caption("Выберите чек-лист и нажмите «Создать Postman коллекцию» — агент Cursor соберёт запросы и запишет их в коллекцию.")
@@ -2458,48 +2500,37 @@ def _render_postman_tab() -> None:
                 as_new_version=(pending_action[0] == "new_version"),
             )
 
-        if st.button(
-            "Создать Postman коллекцию",
-            type="primary",
-            width="stretch",
-            key=f"pm_gen_{collection['id']}",
-            icon=":material/smart_toy:",
-            disabled=not can_generate,
-        ):
-            if checks:
-                next_ver_name = _next_collection_version_name(collection_name, collections)
-                _pm_resave_dialog(
-                    str(collection["id"]),
-                    collection_name,
-                    len(checks),
-                    next_ver_name,
-                )
-            else:
-                _execute_postman_generation(
-                    collections,
-                    collection,
-                    source_mode=source_mode,
-                    draft_text=draft_text,
-                    edits_text=edits_text,
-                    checklist_source_desc=checklist_source_desc,
-                    checklist_text=checklist_text,
-                    as_new_version=False,
-                )
-        if not can_generate:
-            st.caption("Сначала выберите подтверждённый чек-лист или вставьте свой текст.")
-
         download_reason = _collection_download_block_reason(collection, checks)
         collection_ready = not download_reason
-        c_dl_cmd, c_dl_json = st.columns(2)
-        with c_dl_cmd:
-            st.download_button(
-                "Скачать команду (.txt)",
-                data=cursor_cmd.encode("utf-8"),
-                file_name="ucp_cursor_postman_command.txt",
-                mime="text/plain",
+        c_gen, c_dl_json = st.columns(2)
+        with c_gen:
+            if st.button(
+                "Создать Postman коллекцию",
+                type="primary",
                 width="stretch",
-                key=f"pm_dl_cmd_{collection['id']}",
-            )
+                key=f"pm_gen_{collection['id']}",
+                icon=":material/smart_toy:",
+                disabled=not can_generate,
+            ):
+                if checks:
+                    next_ver_name = _next_collection_version_name(collection_name, collections)
+                    _pm_resave_dialog(
+                        str(collection["id"]),
+                        collection_name,
+                        len(checks),
+                        next_ver_name,
+                    )
+                else:
+                    _execute_postman_generation(
+                        collections,
+                        collection,
+                        source_mode=source_mode,
+                        draft_text=draft_text,
+                        edits_text=edits_text,
+                        checklist_source_desc=checklist_source_desc,
+                        checklist_text=checklist_text,
+                        as_new_version=False,
+                    )
         with c_dl_json:
             try:
                 export_payload = export_postman_payload(collection, checks) if collection_ready else {}
@@ -2516,11 +2547,11 @@ def _render_postman_tab() -> None:
                 )
             except (json.JSONDecodeError, ValueError) as exc:
                 st.error(f"Ошибка экспорта: {exc}")
+
+        if not can_generate:
+            st.caption("Сначала выберите подтверждённый чек-лист или вставьте свой текст.")
         if download_reason:
             st.info(download_reason)
-
-        with st.expander("Команда для чата Cursor (собрать коллекцию по чек-листу)", expanded=False):
-            st.code(cursor_cmd, language=None)
 
         with st.expander(f"Запросы в коллекции ({len(checks)})", expanded=False):
             if not checks:
@@ -2528,6 +2559,17 @@ def _render_postman_tab() -> None:
             else:
                 request_tree = _build_postman_request_tree(collection, checks)
                 _render_postman_request_tree(request_tree, collection, collections, checks)
+
+        with st.expander("Команда для чата Cursor (собрать коллекцию по чек-листу)", expanded=False):
+            st.code(cursor_cmd, language=None)
+            st.download_button(
+                "Скачать команду (.txt)",
+                data=cursor_cmd.encode("utf-8"),
+                file_name="ucp_cursor_postman_command.txt",
+                mime="text/plain",
+                width="stretch",
+                key=f"pm_dl_cmd_{collection['id']}",
+            )
 
 
 def _next_collection_version_name(base_name: str, collections: list[dict[str, Any]]) -> str:
@@ -2726,6 +2768,11 @@ def _execute_postman_generation(
         if isinstance(postman_doc, dict) and isinstance(postman_doc.get("info"), dict):
             postman_doc["info"]["name"] = target_name
         _sync_collection_requests(refreshed)
+        refreshed["pending_edits"] = ""
+        if as_new_version:
+            orig = _find_by_id(collections, collection["id"])
+            if orig is not None:
+                orig["pending_edits"] = ""
         save_collections(collections)
         ready_checks = refreshed.get("checks") if isinstance(refreshed.get("checks"), list) else []
         block_reason = _collection_download_block_reason(refreshed, ready_checks)
@@ -2735,6 +2782,7 @@ def _execute_postman_generation(
         st.error(f"Агент завершил работу, но коллекцию не удалось сохранить: {exc}")
     else:
         st.session_state.selected_collection_id = target["id"]
+        st.session_state["pm_edits_clear_ids"] = {str(collection["id"]), str(target["id"])}
         if block_reason:
             st.session_state.pm_agent_flash = (
                 "warning",
