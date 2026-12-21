@@ -44,7 +44,7 @@ def main() -> None:
     with st.container(border=True):
         st.html(APP_TITLE_CSS)
         with st.container(key="app_title"):
-            st.title("QA-ассистент для тестирования")
+            st.title("QA ассистент")
         checklist_postman.render()
 
 

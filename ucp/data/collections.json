@@ -1,14 +1,2578 @@
 {
   "collections": [
     {
-      "id": "49cfdf89-cf2e-457b-9df8-92d879432af2",
-      "name": "test",
-      "checks": []
+      "id": "d464eec7-d79a-4f97-bb8a-7fb53bc0730e",
+      "name": "test_demo",
+      "checks": [
+        {
+          "id": "2fd5cc3c-344f-4ce2-9c24-a0bb52adaa7c",
+          "title": "CHK009 - Send with minimal body",
+          "folder": "1. Positive flow via library",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 200,
+          "test_script": "//allure.id=-1\npm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\n//allure.id=-1\npm.test(\"Response time is acceptable\", function () {\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n});",
+          "is_checked": false
+        },
+        {
+          "id": "0bf3ccea-e943-4ac8-b411-192414763622",
+          "title": "CHK011 - Send with isTest=true and isDuplicate=false",
+          "folder": "1. Positive flow via library",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"clientId\": \"{{$guid}}\",\n  \"profileId\": \"{{$guid}}\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ],\n  \"isTest\": true,\n  \"isDuplicate\": false\n}",
+          "body_mode": "raw",
+          "expected_status": 200,
+          "test_script": "//allure.id=-1\npm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\n//allure.id=-1\npm.test(\"Response time is acceptable\", function () {\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n});",
+          "is_checked": false
+        },
+        {
+          "id": "47056190-1ae9-4fab-89ac-4f8af11346c0",
+          "title": "CHK028 - Invalid clientId (not UUID)",
+          "folder": "2. NotificationTask validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"clientId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-1\npm.test(\"Status code is 400 and error code is client.id.is.not.in.uuid.pattern\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.have.property(\"error\");\n    pm.expect(jsonData.error.code).to.eql(\"client.id.is.not.in.uuid.pattern\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "8ba88593-1cc0-42b4-ab2f-a2ccb0634db5",
+          "title": "CHK033 - Invalid profileId (not UUID)",
+          "folder": "2. NotificationTask validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"profileId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-1\npm.test(\"Status code is 400 and error code is profile.id.is.not.in.uuid.pattern\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.have.property(\"error\");\n    pm.expect(jsonData.error.code).to.eql(\"profile.id.is.not.in.uuid.pattern\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "7127e0f3-0407-435a-b748-6fb44f09f3a9",
+          "title": "CHK041 - Empty contacts without profileId and isHybridMode=false",
+          "folder": "3. Contacts validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"isHybridMode\": false,\n  \"contacts\": []\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-1\npm.test(\"Status code is 400 and error code is contacts.is.empty\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.have.property(\"error\");\n    pm.expect(jsonData.error.code).to.eql(\"contacts.is.empty\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "54039287-1062-4566-b75d-0494787a5811",
+          "title": "CHK043 - Valid profileId skips contact validation",
+          "folder": "3. Contacts validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"clientId\": \"{{$guid}}\",\n  \"profileId\": \"{{$guid}}\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 200,
+          "test_script": "//allure.id=-1\npm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\n//allure.id=-1\npm.test(\"Response time is acceptable\", function () {\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n});",
+          "is_checked": false
+        },
+        {
+          "id": "57c34884-73b4-4785-bf72-a0a7050aaa35",
+          "title": "CHK047 - Contact without type",
+          "folder": "3. Contacts validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-1\npm.test(\"Status code is 400 and error code is contact.type.is.null\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.have.property(\"error\");\n    pm.expect(jsonData.error.code).to.eql(\"contact.type.is.null\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "676a34a9-5136-4c7e-b287-5ce621182573",
+          "title": "CHK048 - Contact with blank provider",
+          "folder": "3. Contacts validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-1\npm.test(\"Status code is 400 and error code is contact.provider.is.blank\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.have.property(\"error\");\n    pm.expect(jsonData.error.code).to.eql(\"contact.provider.is.blank\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "f3bb31a8-72b5-4c39-86c3-bb5bbcac9d88",
+          "title": "CHK049 - PUSH contact without platform",
+          "folder": "3. Contacts validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"fcm-push-token-xxxxxxxx\",\n      \"type\": \"PUSH\",\n      \"provider\": \"FIREBASE\",\n      \"application\": \"mobile-app\",\n      \"appVersion\": \"5.12.0\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-1\npm.test(\"Status code is 400 and error code is contact.platform.is.null\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.have.property(\"error\");\n    pm.expect(jsonData.error.code).to.eql(\"contact.platform.is.null\");\n});",
+          "is_checked": false
+        }
+      ],
+      "postman": {
+        "info": {
+          "_postman_id": "b91a9a39-927e-4891-b056-d0e38c78ddb6",
+          "name": "test_demo",
+          "description": "Test PNS sending via trigger-service-client (POST /api/test-notification-task/pns/client/send)",
+          "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+        },
+        "variable": [
+          {
+            "key": "baseUrl",
+            "value": ""
+          },
+          {
+            "key": "token",
+            "value": ""
+          }
+        ],
+        "item": [
+          {
+            "name": "1. Positive flow via library",
+            "item": [
+              {
+                "name": "CHK009 - Send with minimal body",
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 200\", function () {",
+                        "    pm.response.to.have.status(200);",
+                        "});",
+                        "//allure.id=-1",
+                        "pm.test(\"Response time is acceptable\", function () {",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "_ucp_id": "2fd5cc3c-344f-4ce2-9c24-a0bb52adaa7c"
+              },
+              {
+                "name": "CHK011 - Send with isTest=true and isDuplicate=false",
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"clientId\": \"{{$guid}}\",\n  \"profileId\": \"{{$guid}}\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ],\n  \"isTest\": true,\n  \"isDuplicate\": false\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 200\", function () {",
+                        "    pm.response.to.have.status(200);",
+                        "});",
+                        "//allure.id=-1",
+                        "pm.test(\"Response time is acceptable\", function () {",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "_ucp_id": "0bf3ccea-e943-4ac8-b411-192414763622"
+              }
+            ]
+          },
+          {
+            "name": "2. NotificationTask validation",
+            "item": [
+              {
+                "name": "CHK028 - Invalid clientId (not UUID)",
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"clientId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 400 and error code is client.id.is.not.in.uuid.pattern\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.have.property(\"error\");",
+                        "    pm.expect(jsonData.error.code).to.eql(\"client.id.is.not.in.uuid.pattern\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "_ucp_id": "47056190-1ae9-4fab-89ac-4f8af11346c0"
+              },
+              {
+                "name": "CHK033 - Invalid profileId (not UUID)",
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"profileId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 400 and error code is profile.id.is.not.in.uuid.pattern\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.have.property(\"error\");",
+                        "    pm.expect(jsonData.error.code).to.eql(\"profile.id.is.not.in.uuid.pattern\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "_ucp_id": "8ba88593-1cc0-42b4-ab2f-a2ccb0634db5"
+              }
+            ]
+          },
+          {
+            "name": "3. Contacts validation",
+            "item": [
+              {
+                "name": "CHK041 - Empty contacts without profileId and isHybridMode=false",
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"isHybridMode\": false,\n  \"contacts\": []\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 400 and error code is contacts.is.empty\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.have.property(\"error\");",
+                        "    pm.expect(jsonData.error.code).to.eql(\"contacts.is.empty\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "_ucp_id": "7127e0f3-0407-435a-b748-6fb44f09f3a9"
+              },
+              {
+                "name": "CHK043 - Valid profileId skips contact validation",
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"clientId\": \"{{$guid}}\",\n  \"profileId\": \"{{$guid}}\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 200\", function () {",
+                        "    pm.response.to.have.status(200);",
+                        "});",
+                        "//allure.id=-1",
+                        "pm.test(\"Response time is acceptable\", function () {",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "_ucp_id": "54039287-1062-4566-b75d-0494787a5811"
+              },
+              {
+                "name": "CHK047 - Contact without type",
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 400 and error code is contact.type.is.null\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.have.property(\"error\");",
+                        "    pm.expect(jsonData.error.code).to.eql(\"contact.type.is.null\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "_ucp_id": "57c34884-73b4-4785-bf72-a0a7050aaa35"
+              },
+              {
+                "name": "CHK048 - Contact with blank provider",
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 400 and error code is contact.provider.is.blank\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.have.property(\"error\");",
+                        "    pm.expect(jsonData.error.code).to.eql(\"contact.provider.is.blank\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "_ucp_id": "676a34a9-5136-4c7e-b287-5ce621182573"
+              },
+              {
+                "name": "CHK049 - PUSH contact without platform",
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"fcm-push-token-xxxxxxxx\",\n      \"type\": \"PUSH\",\n      \"provider\": \"FIREBASE\",\n      \"application\": \"mobile-app\",\n      \"appVersion\": \"5.12.0\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 400 and error code is contact.platform.is.null\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.have.property(\"error\");",
+                        "    pm.expect(jsonData.error.code).to.eql(\"contact.platform.is.null\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "_ucp_id": "f3bb31a8-72b5-4c39-86c3-bb5bbcac9d88"
+              }
+            ]
+          }
+        ]
+      },
+      "checklist_draft": "Чек-лист: тестовая отправка PNS через trigger-service-client\nЧек-лист ручной проверки нового тестового API POST /api/test-notification-task/pns/client/send (TestNotificationTaskRest#sendClient): событие уходит в Kafka через trigger-service-client, старая прямая отправка остаётся рабочей.\n\nМинимальное тело для позитивных пунктов:\n\n{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    { \"value\": \"user@example.com\", \"type\": \"EMAIL\", \"provider\": \"SMTP\" }\n  ]\n}\nПример запроса\n\n{\n  \"clientId\": \"3f1c2a4e-8b7d-4c21-9a5e-1d2b3c4d5e6f\",\n  \"profileId\": \"a1b2c3d4-e5f6-4789-abcd-0123456789ab\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"fcm-push-token-xxxxxxxx\",\n      \"type\": \"PUSH\",\n      \"provider\": \"FIREBASE\",\n      \"platform\": \"ANDROID\",\n      \"application\": \"mobile-app\",\n      \"appVersion\": \"5.12.0\"\n    },\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    },\n    {\n      \"value\": \"+79001234567\",\n      \"type\": \"SMS\",\n      \"provider\": \"SMS_PROVIDER\"\n    }\n  ],\n  \"arguments\": {\n    \"firstName\": \"Иван\",\n    \"gender\": \"M\",\n    \"age\": 30,\n    \"utc\": 3\n  },\n  \"attachmentInfos\": [\n    {\n      \"name\": \"boarding-pass\",\n      \"arguments\": [\n        { \"passengerName\": \"IVANOV IVAN\", \"seat\": \"12A\" },\n        { \"passengerName\": \"IVANOVA ANNA\", \"seat\": \"12B\" }\n      ]\n    }\n  ],\n  \"externalAttachments\": [\n    {\n      \"filename\": \"itinerary.pdf\",\n      \"downloadUrl\": \"https://example.com/files/itinerary.pdf\"\n    },\n    {\n      \"filename\": \"invoice.pdf\",\n      \"ucpStorageKey\": \"attachments/2026/12/invoice-123.pdf\"\n    }\n  ],\n  \"attachmentsStorageKeys\": [\n    \"attachments/2026/12/legacy-file.pdf\"\n  ],\n  \"flightInfo\": {\n    \"pnr\": \"ABC123\",\n    \"passengerId\": \"PAX-001\",\n    \"subscriberId\": \"SUB-001\",\n    \"flightNumber\": \"1234\",\n    \"airline\": \"S7\",\n    \"departureAirportIata\": \"DME\",\n    \"departureLocalDateTime\": \"2026-12-20T10:30:00\",\n    \"arrivalAirportIata\": \"OVB\"\n  },\n  \"relevantTill\": \"2026-12-31T23:59:59\",\n  \"language\": \"RU\",\n  \"isTest\": true,\n  \"isHybridMode\": false,\n  \"isDuplicate\": false\n}\n1. Позитивный проход через библиотеку\n CHK009 — Минимальное тело. Успех, в событии executionGroup и один контакт EMAIL без искажений.\n CHK011 — isTest=true при isDuplicate=false уходит в событие как в запросе.\n2. Валидация NotificationTask\nКод ошибки — строка в скобках. В топик ничего не попадает.\n\n CHK028 — clientId без UUID (not-a-uuid). Код client.id.is.not.in.uuid.pattern.\n CHK033 — profileId без UUID. Код profile.id.is.not.in.uuid.pattern."
     },
     {
-      "id": "4e19d1d5-dc81-4b5c-b1a6-9dc1c9c8ead0",
-      "name": "еуые2",
-      "checks": []
+      "id": "590e5426-c1fe-4f4d-bd00-315081d394a3",
+      "name": "test_demo v2",
+      "checks": [
+        {
+          "id": "fdcb9756-da14-4c4d-8379-60a2533dbd62",
+          "title": "CHK009 - Send with minimal body",
+          "folder": "1. Positive flow via library",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 200,
+          "test_script": "//allure.id=-1\npm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\n//allure.id=-1\npm.test(\"Response time is below 2000ms\", function () {\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n});",
+          "is_checked": false
+        },
+        {
+          "id": "7f54b3ae-158d-4160-9e66-ef1f9f24d250",
+          "title": "CHK011 - Send with isTest=true and isDuplicate=false",
+          "folder": "1. Positive flow via library",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"clientId\": \"3f1c2a4e-8b7d-4c21-9a5e-1d2b3c4d5e6f\",\n  \"profileId\": \"a1b2c3d4-e5f6-4789-abcd-0123456789ab\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ],\n  \"isTest\": true,\n  \"isDuplicate\": false\n}",
+          "body_mode": "raw",
+          "expected_status": 200,
+          "test_script": "//allure.id=-1\npm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\n//allure.id=-1\npm.test(\"Response time is below 2000ms\", function () {\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n});",
+          "is_checked": false
+        },
+        {
+          "id": "52f28a7c-edd0-433c-a73c-25ee83154e58",
+          "title": "CHK028 - Invalid clientId (not UUID)",
+          "folder": "2. NotificationTask validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"clientId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-1\npm.test(\"Status code is 400 and error code is client.id.is.not.in.uuid.pattern\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.have.property(\"error\");\n    pm.expect(jsonData.error.code).to.eql(\"client.id.is.not.in.uuid.pattern\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "678da7f6-e061-42fe-b8b8-69d6a50e0cc5",
+          "title": "CHK033 - Invalid profileId (not UUID)",
+          "folder": "2. NotificationTask validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"profileId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-1\npm.test(\"Status code is 400 and error code is profile.id.is.not.in.uuid.pattern\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.have.property(\"error\");\n    pm.expect(jsonData.error.code).to.eql(\"profile.id.is.not.in.uuid.pattern\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "b4517878-1350-4f2e-8b4b-6c18cd6816dd",
+          "title": "CHK041 - Empty contacts without profileId and isHybridMode=false",
+          "folder": "3. Contacts validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"isHybridMode\": false,\n  \"contacts\": []\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-1\npm.test(\"Status code is 400 and error code is contacts.is.empty\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.have.property(\"error\");\n    pm.expect(jsonData.error.code).to.eql(\"contacts.is.empty\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "fb8d6eeb-36f3-4fce-a802-e7a48b7922e1",
+          "title": "CHK043 - Valid profileId skips contact validation",
+          "folder": "3. Contacts validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"profileId\": \"a1b2c3d4-e5f6-4789-abcd-0123456789ab\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 200,
+          "test_script": "//allure.id=-1\npm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\n//allure.id=-1\npm.test(\"Response time is below 2000ms\", function () {\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n});",
+          "is_checked": false
+        },
+        {
+          "id": "a0233725-741f-4a40-9b1a-66ab866813ac",
+          "title": "CHK047 - Contact without type",
+          "folder": "3. Contacts validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-1\npm.test(\"Status code is 400 and error code is contact.type.is.null\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.have.property(\"error\");\n    pm.expect(jsonData.error.code).to.eql(\"contact.type.is.null\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "e9f3cbdd-0323-4e59-bb44-2c907b4cc70a",
+          "title": "CHK048 - Contact with blank provider",
+          "folder": "3. Contacts validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-1\npm.test(\"Status code is 400 and error code is contact.provider.is.blank\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.have.property(\"error\");\n    pm.expect(jsonData.error.code).to.eql(\"contact.provider.is.blank\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "9f2acc8a-0752-4d7e-8553-9cf9b58fdafb",
+          "title": "CHK049 - PUSH contact without platform",
+          "folder": "3. Contacts validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"fcm-push-token-xxxxxxxx\",\n      \"type\": \"PUSH\",\n      \"provider\": \"FIREBASE\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-1\npm.test(\"Status code is 400 and error code is contact.platform.is.null\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.have.property(\"error\");\n    pm.expect(jsonData.error.code).to.eql(\"contact.platform.is.null\");\n});",
+          "is_checked": false
+        }
+      ],
+      "pending_edits": "перед pm.test добавить строку //allure.id=-111\n",
+      "postman": {
+        "info": {
+          "_postman_id": "590e5426-c1fe-4f4d-bd00-315081d394a3",
+          "name": "test_demo v2",
+          "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+        },
+        "item": [
+          {
+            "name": "1. Positive flow via library",
+            "item": [
+              {
+                "name": "CHK009 - Send with minimal body",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 200\", function () {",
+                        "    pm.response.to.have.status(200);",
+                        "});",
+                        "//allure.id=-1",
+                        "pm.test(\"Response time is below 2000ms\", function () {",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "fdcb9756-da14-4c4d-8379-60a2533dbd62"
+              },
+              {
+                "name": "CHK011 - Send with isTest=true and isDuplicate=false",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 200\", function () {",
+                        "    pm.response.to.have.status(200);",
+                        "});",
+                        "//allure.id=-1",
+                        "pm.test(\"Response time is below 2000ms\", function () {",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"clientId\": \"3f1c2a4e-8b7d-4c21-9a5e-1d2b3c4d5e6f\",\n  \"profileId\": \"a1b2c3d4-e5f6-4789-abcd-0123456789ab\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ],\n  \"isTest\": true,\n  \"isDuplicate\": false\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "7f54b3ae-158d-4160-9e66-ef1f9f24d250"
+              }
+            ]
+          },
+          {
+            "name": "2. NotificationTask validation",
+            "item": [
+              {
+                "name": "CHK028 - Invalid clientId (not UUID)",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 400 and error code is client.id.is.not.in.uuid.pattern\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.have.property(\"error\");",
+                        "    pm.expect(jsonData.error.code).to.eql(\"client.id.is.not.in.uuid.pattern\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"clientId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "52f28a7c-edd0-433c-a73c-25ee83154e58"
+              },
+              {
+                "name": "CHK033 - Invalid profileId (not UUID)",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 400 and error code is profile.id.is.not.in.uuid.pattern\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.have.property(\"error\");",
+                        "    pm.expect(jsonData.error.code).to.eql(\"profile.id.is.not.in.uuid.pattern\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"profileId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "678da7f6-e061-42fe-b8b8-69d6a50e0cc5"
+              }
+            ]
+          },
+          {
+            "name": "3. Contacts validation",
+            "item": [
+              {
+                "name": "CHK041 - Empty contacts without profileId and isHybridMode=false",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 400 and error code is contacts.is.empty\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.have.property(\"error\");",
+                        "    pm.expect(jsonData.error.code).to.eql(\"contacts.is.empty\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"isHybridMode\": false,\n  \"contacts\": []\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "b4517878-1350-4f2e-8b4b-6c18cd6816dd"
+              },
+              {
+                "name": "CHK043 - Valid profileId skips contact validation",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 200\", function () {",
+                        "    pm.response.to.have.status(200);",
+                        "});",
+                        "//allure.id=-1",
+                        "pm.test(\"Response time is below 2000ms\", function () {",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"profileId\": \"a1b2c3d4-e5f6-4789-abcd-0123456789ab\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "fb8d6eeb-36f3-4fce-a802-e7a48b7922e1"
+              },
+              {
+                "name": "CHK047 - Contact without type",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 400 and error code is contact.type.is.null\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.have.property(\"error\");",
+                        "    pm.expect(jsonData.error.code).to.eql(\"contact.type.is.null\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "a0233725-741f-4a40-9b1a-66ab866813ac"
+              },
+              {
+                "name": "CHK048 - Contact with blank provider",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 400 and error code is contact.provider.is.blank\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.have.property(\"error\");",
+                        "    pm.expect(jsonData.error.code).to.eql(\"contact.provider.is.blank\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "e9f3cbdd-0323-4e59-bb44-2c907b4cc70a"
+              },
+              {
+                "name": "CHK049 - PUSH contact without platform",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-1",
+                        "pm.test(\"Status code is 400 and error code is contact.platform.is.null\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.have.property(\"error\");",
+                        "    pm.expect(jsonData.error.code).to.eql(\"contact.platform.is.null\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"fcm-push-token-xxxxxxxx\",\n      \"type\": \"PUSH\",\n      \"provider\": \"FIREBASE\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "9f2acc8a-0752-4d7e-8553-9cf9b58fdafb"
+              }
+            ]
+          }
+        ],
+        "variable": [
+          {
+            "key": "baseUrl",
+            "value": ""
+          },
+          {
+            "key": "token",
+            "value": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "ba51843f-7ba6-4de1-9732-1af2e5233d0b",
+      "name": "test_demo v4",
+      "checks": [
+        {
+          "id": "0eb30d42-4de0-43c3-a4e3-942578c27264",
+          "title": "CHK009 - Send with minimal body",
+          "folder": "1. Positive flow via library",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 200,
+          "test_script": "//allure.id=-111\npm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\n//allure.id=-111\npm.test(\"Response time is below 2000ms\", function () {\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n});",
+          "is_checked": false
+        },
+        {
+          "id": "7abc9617-216c-46be-bdf9-e410e893d32d",
+          "title": "CHK011 - Send with isTest=true and isDuplicate=false",
+          "folder": "1. Positive flow via library",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ],\n  \"isTest\": true,\n  \"isDuplicate\": false\n}",
+          "body_mode": "raw",
+          "expected_status": 200,
+          "test_script": "//allure.id=-111\npm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\n//allure.id=-111\npm.test(\"Response time is below 2000ms\", function () {\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n});",
+          "is_checked": false
+        },
+        {
+          "id": "9e25e111-6be4-44b0-b90c-e4a59fb8337b",
+          "title": "CHK028 - Invalid clientId (not UUID)",
+          "folder": "2. NotificationTask validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"clientId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-111\npm.test(\"Status code is 400 and error code is client.id.is.not.in.uuid.pattern\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.be.an(\"object\");\n    pm.expect(JSON.stringify(jsonData)).to.include(\"client.id.is.not.in.uuid.pattern\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "c6322265-511b-49a2-b095-14d6b0cd469c",
+          "title": "CHK033 - Invalid profileId (not UUID)",
+          "folder": "2. NotificationTask validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"profileId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-111\npm.test(\"Status code is 400 and error code is profile.id.is.not.in.uuid.pattern\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.be.an(\"object\");\n    pm.expect(JSON.stringify(jsonData)).to.include(\"profile.id.is.not.in.uuid.pattern\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "eb3e1a7a-49f1-4586-9080-00444d772973",
+          "title": "CHK041 - Empty contacts without profileId and isHybridMode=false",
+          "folder": "3. Contacts",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [],\n  \"isHybridMode\": false\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-111\npm.test(\"Status code is 400 and error code is contacts.is.empty\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.be.an(\"object\");\n    pm.expect(JSON.stringify(jsonData)).to.include(\"contacts.is.empty\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "eaa96338-f8f3-41a1-a324-c34b91b4477e",
+          "title": "CHK043 - Valid profileId with empty contact value and provider",
+          "folder": "3. Contacts",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"profileId\": \"a1b2c3d4-e5f6-4789-abcd-0123456789ab\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 200,
+          "test_script": "//allure.id=-111\npm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\n//allure.id=-111\npm.test(\"Response time is below 2000ms\", function () {\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n});",
+          "is_checked": false
+        },
+        {
+          "id": "c8a958f2-5cbe-40f8-aaf9-dfd7451de96b",
+          "title": "CHK047 - Contact without type",
+          "folder": "3. Contacts",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-111\npm.test(\"Status code is 400 and error code is contact.type.is.null\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.be.an(\"object\");\n    pm.expect(JSON.stringify(jsonData)).to.include(\"contact.type.is.null\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "b1f5a25a-f641-4bd7-8ec0-a5e9a8f1346b",
+          "title": "CHK048 - Contact with blank provider",
+          "folder": "3. Contacts",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-111\npm.test(\"Status code is 400 and error code is contact.provider.is.blank\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.be.an(\"object\");\n    pm.expect(JSON.stringify(jsonData)).to.include(\"contact.provider.is.blank\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "9f1f8bef-c48b-4485-b484-93b3912a3181",
+          "title": "CHK049 - PUSH contact without platform",
+          "folder": "3. Contacts",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"fcm-push-token-xxxxxxxx\",\n      \"type\": \"PUSH\",\n      \"provider\": \"FIREBASE\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\n//allure.id=-111\npm.test(\"Status code is 400 and error code is contact.platform.is.null\", function () {\n    pm.response.to.have.status(400);\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n    pm.expect(jsonData).to.be.an(\"object\");\n    pm.expect(JSON.stringify(jsonData)).to.include(\"contact.platform.is.null\");\n});",
+          "is_checked": false
+        }
+      ],
+      "pending_edits": "перед pm.test добавить строку //allure.id=-111\n",
+      "postman": {
+        "info": {
+          "_postman_id": "ba51843f-7ba6-4de1-9732-1af2e5233d0b",
+          "name": "test_demo v4",
+          "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+        },
+        "item": [
+          {
+            "name": "1. Positive flow via library",
+            "item": [
+              {
+                "name": "CHK009 - Send with minimal body",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "//allure.id=-111",
+                        "pm.test(\"Status code is 200\", function () {",
+                        "    pm.response.to.have.status(200);",
+                        "});",
+                        "//allure.id=-111",
+                        "pm.test(\"Response time is below 2000ms\", function () {",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "0eb30d42-4de0-43c3-a4e3-942578c27264"
+              },
+              {
+                "name": "CHK011 - Send with isTest=true and isDuplicate=false",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "//allure.id=-111",
+                        "pm.test(\"Status code is 200\", function () {",
+                        "    pm.response.to.have.status(200);",
+                        "});",
+                        "//allure.id=-111",
+                        "pm.test(\"Response time is below 2000ms\", function () {",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ],\n  \"isTest\": true,\n  \"isDuplicate\": false\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "7abc9617-216c-46be-bdf9-e410e893d32d"
+              }
+            ]
+          },
+          {
+            "name": "2. NotificationTask validation",
+            "item": [
+              {
+                "name": "CHK028 - Invalid clientId (not UUID)",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-111",
+                        "pm.test(\"Status code is 400 and error code is client.id.is.not.in.uuid.pattern\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.be.an(\"object\");",
+                        "    pm.expect(JSON.stringify(jsonData)).to.include(\"client.id.is.not.in.uuid.pattern\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"clientId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "9e25e111-6be4-44b0-b90c-e4a59fb8337b"
+              },
+              {
+                "name": "CHK033 - Invalid profileId (not UUID)",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-111",
+                        "pm.test(\"Status code is 400 and error code is profile.id.is.not.in.uuid.pattern\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.be.an(\"object\");",
+                        "    pm.expect(JSON.stringify(jsonData)).to.include(\"profile.id.is.not.in.uuid.pattern\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"profileId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "c6322265-511b-49a2-b095-14d6b0cd469c"
+              }
+            ]
+          },
+          {
+            "name": "3. Contacts",
+            "item": [
+              {
+                "name": "CHK041 - Empty contacts without profileId and isHybridMode=false",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-111",
+                        "pm.test(\"Status code is 400 and error code is contacts.is.empty\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.be.an(\"object\");",
+                        "    pm.expect(JSON.stringify(jsonData)).to.include(\"contacts.is.empty\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [],\n  \"isHybridMode\": false\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "eb3e1a7a-49f1-4586-9080-00444d772973"
+              },
+              {
+                "name": "CHK043 - Valid profileId with empty contact value and provider",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "//allure.id=-111",
+                        "pm.test(\"Status code is 200\", function () {",
+                        "    pm.response.to.have.status(200);",
+                        "});",
+                        "//allure.id=-111",
+                        "pm.test(\"Response time is below 2000ms\", function () {",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"profileId\": \"a1b2c3d4-e5f6-4789-abcd-0123456789ab\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "eaa96338-f8f3-41a1-a324-c34b91b4477e"
+              },
+              {
+                "name": "CHK047 - Contact without type",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-111",
+                        "pm.test(\"Status code is 400 and error code is contact.type.is.null\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.be.an(\"object\");",
+                        "    pm.expect(JSON.stringify(jsonData)).to.include(\"contact.type.is.null\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "c8a958f2-5cbe-40f8-aaf9-dfd7451de96b"
+              },
+              {
+                "name": "CHK048 - Contact with blank provider",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-111",
+                        "pm.test(\"Status code is 400 and error code is contact.provider.is.blank\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.be.an(\"object\");",
+                        "    pm.expect(JSON.stringify(jsonData)).to.include(\"contact.provider.is.blank\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "b1f5a25a-f641-4bd7-8ec0-a5e9a8f1346b"
+              },
+              {
+                "name": "CHK049 - PUSH contact without platform",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "//allure.id=-111",
+                        "pm.test(\"Status code is 400 and error code is contact.platform.is.null\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "    pm.expect(jsonData).to.be.an(\"object\");",
+                        "    pm.expect(JSON.stringify(jsonData)).to.include(\"contact.platform.is.null\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"fcm-push-token-xxxxxxxx\",\n      \"type\": \"PUSH\",\n      \"provider\": \"FIREBASE\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "9f1f8bef-c48b-4485-b484-93b3912a3181"
+              }
+            ]
+          }
+        ],
+        "variable": [
+          {
+            "key": "baseUrl",
+            "value": "",
+            "type": "string"
+          },
+          {
+            "key": "token",
+            "value": "",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "id": "5811425e-5bee-453c-aaab-911fd14f75bd",
+      "name": "test_demo v3",
+      "checks": [
+        {
+          "id": "a1c09001-5bee-453c-aaab-911fd14f75bd",
+          "title": "CHK009 - Minimal Body (EMAIL Contact)",
+          "folder": "1. Positive Flow via Client Library",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 200,
+          "test_script": "pm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\npm.test(\"Response time is less than 2000ms\", function () {\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n});",
+          "is_checked": false
+        },
+        {
+          "id": "a1c01102-5bee-453c-aaab-911fd14f75bd",
+          "title": "CHK011 - Send with isTest=true and isDuplicate=false",
+          "folder": "1. Positive Flow via Client Library",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ],\n  \"isTest\": true,\n  \"isDuplicate\": false\n}",
+          "body_mode": "raw",
+          "expected_status": 200,
+          "test_script": "pm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\npm.test(\"Response time is less than 2000ms\", function () {\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n});",
+          "is_checked": false
+        },
+        {
+          "id": "a1c02803-5bee-453c-aaab-911fd14f75bd",
+          "title": "CHK028 - Invalid clientId (not UUID)",
+          "folder": "2. NotificationTask Validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"clientId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\npm.test(\"Status code is 400\", function () {\n    pm.response.to.have.status(400);\n});\npm.test(\"Response time is less than 2000ms\", function () {\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n});\npm.test(\"Error response contains client.id.is.not.in.uuid.pattern\", function () {\n    pm.expect(JSON.stringify(jsonData)).to.include(\"client.id.is.not.in.uuid.pattern\");\n});",
+          "is_checked": false
+        },
+        {
+          "id": "a1c03304-5bee-453c-aaab-911fd14f75bd",
+          "title": "CHK033 - Invalid profileId (not UUID)",
+          "folder": "2. NotificationTask Validation",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+          "headers_json": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\", \"Authorization\": \"Bearer {{token}}\"}",
+          "body": "{\n  \"profileId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+          "body_mode": "raw",
+          "expected_status": 400,
+          "test_script": "var jsonData = pm.response.json();\npm.test(\"Status code is 400\", function () {\n    pm.response.to.have.status(400);\n});\npm.test(\"Response time is less than 2000ms\", function () {\n    pm.expect(pm.response.responseTime).to.be.below(2000);\n});\npm.test(\"Error response contains profile.id.is.not.in.uuid.pattern\", function () {\n    pm.expect(JSON.stringify(jsonData)).to.include(\"profile.id.is.not.in.uuid.pattern\");\n});",
+          "is_checked": false
+        }
+      ],
+      "checklist_draft": "Чек-лист: тестовая отправка PNS через trigger-service-client\nЧек-лист ручной проверки нового тестового API POST /api/test-notification-task/pns/client/send (TestNotificationTaskRest#sendClient): событие уходит в Kafka через trigger-service-client, старая прямая отправка остаётся рабочей.\n\nМинимальное тело для позитивных пунктов:\n\n{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    { \"value\": \"user@example.com\", \"type\": \"EMAIL\", \"provider\": \"SMTP\" }\n  ]\n}\nПример запроса\n\n{\n  \"clientId\": \"3f1c2a4e-8b7d-4c21-9a5e-1d2b3c4d5e6f\",\n  \"profileId\": \"a1b2c3d4-e5f6-4789-abcd-0123456789ab\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"fcm-push-token-xxxxxxxx\",\n      \"type\": \"PUSH\",\n      \"provider\": \"FIREBASE\",\n      \"platform\": \"ANDROID\",\n      \"application\": \"mobile-app\",\n      \"appVersion\": \"5.12.0\"\n    },\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    },\n    {\n      \"value\": \"+79001234567\",\n      \"type\": \"SMS\",\n      \"provider\": \"SMS_PROVIDER\"\n    }\n  ],\n  \"arguments\": {\n    \"firstName\": \"Иван\",\n    \"gender\": \"M\",\n    \"age\": 30,\n    \"utc\": 3\n  },\n  \"attachmentInfos\": [\n    {\n      \"name\": \"boarding-pass\",\n      \"arguments\": [\n        { \"passengerName\": \"IVANOV IVAN\", \"seat\": \"12A\" },\n        { \"passengerName\": \"IVANOVA ANNA\", \"seat\": \"12B\" }\n      ]\n    }\n  ],\n  \"externalAttachments\": [\n    {\n      \"filename\": \"itinerary.pdf\",\n      \"downloadUrl\": \"https://example.com/files/itinerary.pdf\"\n    },\n    {\n      \"filename\": \"invoice.pdf\",\n      \"ucpStorageKey\": \"attachments/2026/12/invoice-123.pdf\"\n    }\n  ],\n  \"attachmentsStorageKeys\": [\n    \"attachments/2026/12/legacy-file.pdf\"\n  ],\n  \"flightInfo\": {\n    \"pnr\": \"ABC123\",\n    \"passengerId\": \"PAX-001\",\n    \"subscriberId\": \"SUB-001\",\n    \"flightNumber\": \"1234\",\n    \"airline\": \"S7\",\n    \"departureAirportIata\": \"DME\",\n    \"departureLocalDateTime\": \"2026-12-20T10:30:00\",\n    \"arrivalAirportIata\": \"OVB\"\n  },\n  \"relevantTill\": \"2026-12-31T23:59:59\",\n  \"language\": \"RU\",\n  \"isTest\": true,\n  \"isHybridMode\": false,\n  \"isDuplicate\": false\n}\n1. Позитивный проход через библиотеку\n CHK009 — Минимальное тело. Успех, в событии executionGroup и один контакт EMAIL без искажений.\n CHK011 — isTest=true при isDuplicate=false уходит в событие как в запросе.\n2. Валидация NotificationTask\nКод ошибки — строка в скобках. В топик ничего не попадает.\n\n CHK028 — clientId без UUID (not-a-uuid). Код client.id.is.not.in.uuid.pattern.\n CHK033 — profileId без UUID. Код profile.id.is.not.in.uuid.pattern.",
+      "pending_edits": "",
+      "postman": {
+        "info": {
+          "_postman_id": "5811425e-5bee-453c-aaab-911fd14f75bd",
+          "name": "test_demo v3",
+          "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+        },
+        "item": [
+          {
+            "name": "1. Positive Flow via Client Library",
+            "item": [
+              {
+                "name": "CHK009 - Minimal Body (EMAIL Contact)",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "pm.test(\"Status code is 200\", function () {",
+                        "    pm.response.to.have.status(200);",
+                        "});",
+                        "pm.test(\"Response time is less than 2000ms\", function () {",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "a1c09001-5bee-453c-aaab-911fd14f75bd"
+              },
+              {
+                "name": "CHK011 - Send with isTest=true and isDuplicate=false",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "pm.test(\"Status code is 200\", function () {",
+                        "    pm.response.to.have.status(200);",
+                        "});",
+                        "pm.test(\"Response time is less than 2000ms\", function () {",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ],\n  \"isTest\": true,\n  \"isDuplicate\": false\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "a1c01102-5bee-453c-aaab-911fd14f75bd"
+              }
+            ]
+          },
+          {
+            "name": "2. NotificationTask Validation",
+            "item": [
+              {
+                "name": "CHK028 - Invalid clientId (not UUID)",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "pm.test(\"Status code is 400\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "});",
+                        "pm.test(\"Response time is less than 2000ms\", function () {",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "});",
+                        "pm.test(\"Error response contains client.id.is.not.in.uuid.pattern\", function () {",
+                        "    pm.expect(JSON.stringify(jsonData)).to.include(\"client.id.is.not.in.uuid.pattern\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"clientId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "a1c02803-5bee-453c-aaab-911fd14f75bd"
+              },
+              {
+                "name": "CHK033 - Invalid profileId (not UUID)",
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "var jsonData = pm.response.json();",
+                        "pm.test(\"Status code is 400\", function () {",
+                        "    pm.response.to.have.status(400);",
+                        "});",
+                        "pm.test(\"Response time is less than 2000ms\", function () {",
+                        "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                        "});",
+                        "pm.test(\"Error response contains profile.id.is.not.in.uuid.pattern\", function () {",
+                        "    pm.expect(JSON.stringify(jsonData)).to.include(\"profile.id.is.not.in.uuid.pattern\");",
+                        "});"
+                      ]
+                    }
+                  }
+                ],
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "type": "text"
+                    },
+                    {
+                      "key": "Authorization",
+                      "value": "Bearer {{token}}",
+                      "type": "text"
+                    }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"profileId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+                    "options": {
+                      "raw": {
+                        "language": "json"
+                      }
+                    }
+                  },
+                  "url": {
+                    "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+                    "host": [
+                      "{{baseUrl}}"
+                    ],
+                    "path": [
+                      "api",
+                      "test-notification-task",
+                      "pns",
+                      "client",
+                      "send"
+                    ]
+                  }
+                },
+                "response": [],
+                "_ucp_id": "a1c03304-5bee-453c-aaab-911fd14f75bd"
+              }
+            ]
+          }
+        ],
+        "variable": [
+          {
+            "key": "baseUrl",
+            "value": "",
+            "type": "string"
+          },
+          {
+            "key": "token",
+            "value": "",
+            "type": "string"
+          }
+        ]
+      }
     }
   ]
 }
