@@ -1,16 +1,6 @@
 {
   "issues": [
     {
-      "id": "3cca86c4-eb08-4f9c-a703-5e48dc4a4939",
-      "kind": "Баг",
-      "scope": "[Back]",
-      "project": "UCP",
-      "title": "Новая запись",
-      "raw_input": "",
-      "formatted_text": "",
-      "updated_at": "20.12.2026 20:18"
-    },
-    {
       "id": "b2ddea6f-242a-472d-b3ec-705ca687a210",
       "kind": "Задача",
       "scope": "[Back]",

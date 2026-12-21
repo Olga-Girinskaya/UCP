@@ -1587,6 +1587,9 @@ def _checklist_has_unsaved(record: dict[str, Any]) -> bool:
     cid = str(record.get("id") or "")
     if not cid:
         return False
+    draft = st.session_state.get("draft_checklist")
+    if isinstance(draft, dict) and str(draft.get("id") or "") == cid:
+        return True
     base = _checklist_base_values(record)
     values = _checklist_editor_values(cid, base)
     return any(values[field].strip() != base[field].strip() for field in base)
@@ -1619,8 +1622,12 @@ def _create_blank_checklist_record() -> dict[str, Any]:
 def _save_active_checklist() -> bool:
     try:
         checklists = load_checklists()
-        cid = st.session_state.get("selected_checklist_id")
-        record = _find_by_id(checklists, cid)
+        draft = st.session_state.get("draft_checklist")
+        if isinstance(draft, dict):
+            record, is_draft = draft, True
+        else:
+            cid = st.session_state.get("selected_checklist_id")
+            record, is_draft = _find_by_id(checklists, cid), False
         if record is None:
             return False
         values = _checklist_editor_values(str(record["id"]), _checklist_base_values(record))
@@ -1632,7 +1639,12 @@ def _save_active_checklist() -> bool:
         record["manual_content"] = values["manual_content"]
         record["approved"] = values["approved"] == "1"
         record["updated_at"] = _now_label()
+        if is_draft and not any(item.get("id") == record.get("id") for item in checklists):
+            checklists.insert(0, record)
         save_checklists(checklists)
+        if is_draft:
+            st.session_state.pop("draft_checklist", None)
+            st.session_state.selected_checklist_id = record["id"]
         return True
     except (OSError, json.JSONDecodeError):
         return False
@@ -1641,17 +1653,12 @@ def _save_active_checklist() -> bool:
 def _apply_checklist_target(target: tuple[str, Any]) -> None:
     kind, value = target
     if kind == "new":
-        try:
-            checklists = load_checklists()
-            new_item = _create_blank_checklist_record()
-            checklists.insert(0, new_item)
-            save_checklists(checklists)
-            st.session_state.selected_checklist_id = new_item["id"]
-        except (OSError, json.JSONDecodeError) as exc:
-            st.session_state["cl_agent_flash"] = ("error", f"Не удалось создать чек-лист: {exc}")
+        st.session_state["draft_checklist"] = _create_blank_checklist_record()
     elif kind == "checklist":
+        st.session_state.pop("draft_checklist", None)
         st.session_state.selected_checklist_id = value
     elif kind == "tab":
+        st.session_state.pop("draft_checklist", None)
         _set_active_tab(value)
 
 
@@ -1701,7 +1708,8 @@ def _handle_checklist_unsaved_decision() -> None:
         if target[0] == "tab":
             _set_active_tab(TABS[0])
         return
-    old_cid = st.session_state.get("selected_checklist_id")
+    draft = st.session_state.get("draft_checklist")
+    old_cid = draft.get("id") if isinstance(draft, dict) else st.session_state.get("selected_checklist_id")
     _discard_checklist_editor_state(old_cid)
     st.session_state["cl_dirty"] = False
     _apply_checklist_target(target)
@@ -1729,36 +1737,44 @@ def _render_checklists_tab() -> None:
     if "selected_checklist_id" not in st.session_state:
         st.session_state.selected_checklist_id = checklists[0]["id"] if checklists else None
 
-    active_record = _find_by_id(checklists, st.session_state.selected_checklist_id)
+    draft_checklist = st.session_state.get("draft_checklist")
+    is_draft = isinstance(draft_checklist, dict)
+    active_record = draft_checklist if is_draft else _find_by_id(checklists, st.session_state.selected_checklist_id)
     col_list, col_editor = st.columns([1, 2], gap="large")
 
     with col_list:
         st.markdown("**Сохранённые чек-листы**")
         if st.button("+ Новый чек-лист", width="stretch", type="primary"):
             if _cl_nav_or_confirm(("new", None), active_record):
-                new_item = _create_blank_checklist_record()
-                checklists.insert(0, new_item)
-                try:
-                    save_checklists(checklists)
-                    st.session_state.selected_checklist_id = new_item["id"]
-                    st.rerun()
-                except OSError as exc:
-                    st.error(f"Не удалось сохранить: {exc}")
+                _apply_checklist_target(("new", None))
+                st.rerun()
 
-        if not checklists:
+        if not checklists and not is_draft:
             st.info("Чек-листов пока нет. Нажмите «+ Новый чек-лист».")
         else:
             ids = [c["id"] for c in checklists if c.get("id")]
-            if st.session_state.selected_checklist_id not in ids:
+            if ids and st.session_state.selected_checklist_id not in ids:
                 st.session_state.selected_checklist_id = ids[0]
 
             st.html(CHECKLIST_LIST_CSS)
+            if is_draft:
+                draft_id = str(draft_checklist.get("id") or "draft")
+                draft_label = str(draft_checklist.get("title") or "Новый чек-лист").strip() or "Новый чек-лист"
+                _, c_draft_open = st.columns([1, 6], vertical_alignment="center")
+                with c_draft_open:
+                    st.button(
+                        draft_label,
+                        key=f"cl_open_draft_{draft_id}",
+                        type="primary",
+                        width="stretch",
+                    )
+
             selected_for_delete: list[str] = []
             for item in checklists:
                 item_id = item.get("id")
                 if not item_id:
                     continue
-                is_active = item_id == st.session_state.selected_checklist_id
+                is_active = (not is_draft) and (item_id == st.session_state.selected_checklist_id)
                 label = str(item.get("title") or "Без названия").strip() or "Без названия"
                 c_chk, c_open = st.columns([1, 6], vertical_alignment="center")
                 with c_chk:
@@ -1776,7 +1792,7 @@ def _render_checklists_tab() -> None:
                         width="stretch",
                     ):
                         if _cl_nav_or_confirm(("checklist", item_id), active_record):
-                            st.session_state.selected_checklist_id = item_id
+                            _apply_checklist_target(("checklist", item_id))
                             st.rerun()
 
             delete_label = (
@@ -1803,7 +1819,7 @@ def _render_checklists_tab() -> None:
                     st.error(f"Не удалось удалить: {exc}")
 
     with col_editor:
-        current = _find_by_id(checklists, st.session_state.selected_checklist_id)
+        current = draft_checklist if is_draft else _find_by_id(checklists, st.session_state.selected_checklist_id)
         if not current:
             st.info("Выберите чек-лист слева или создайте новый.")
             return
@@ -1877,8 +1893,13 @@ def _render_checklists_tab() -> None:
                         task_input=task_input,
                         content=str(current.get("content") or ""),
                     )
+                    if is_draft and not any(item.get("id") == cid for item in checklists):
+                        checklists.insert(0, current)
                     try:
                         save_checklists(checklists)
+                        if is_draft:
+                            st.session_state.pop("draft_checklist", None)
+                            st.session_state.selected_checklist_id = cid
                     except OSError as exc:
                         st.error(f"Не удалось сохранить описание задачи: {exc}")
                     else:
@@ -1993,8 +2014,13 @@ def _render_checklists_tab() -> None:
                     content_field=content_field,
                     approved=approved,
                 )
+                if is_draft and not any(item.get("id") == cid for item in checklists):
+                    checklists.insert(0, current)
                 try:
                     save_checklists(checklists)
+                    if is_draft:
+                        st.session_state.pop("draft_checklist", None)
+                        st.session_state.selected_checklist_id = cid
                     st.session_state[synced_key] = content
                     st.session_state["cl_save_note"] = save_message
                     st.rerun()
@@ -2087,6 +2113,7 @@ def _render_postman_tab() -> None:
         )
 
         if col_mode == "Создать новую":
+            create_err_slot = st.empty()
             c_name, c_btn = st.columns([3, 1], vertical_alignment="bottom")
             with c_name:
                 new_name = st.text_input(
@@ -2098,7 +2125,11 @@ def _render_postman_tab() -> None:
                 if st.button("Создать", type="primary", width="stretch"):
                     name = new_name.strip()
                     if not name:
-                        st.error("Введите название коллекции.")
+                        create_err_slot.error("Введите название коллекции.")
+                    elif _find_collection_by_name(collections, name) is not None:
+                        create_err_slot.error(
+                            f"Коллекция с названием «{name}» уже существует. Укажите другое название."
+                        )
                     else:
                         new_item = {"id": new_collection_id(), "name": name, "checks": []}
                         collections.insert(0, new_item)
@@ -2113,29 +2144,128 @@ def _render_postman_tab() -> None:
                             )
                             st.rerun()
                         except OSError as exc:
-                            st.error(f"Не удалось сохранить: {exc}")
+                            create_err_slot.error(f"Не удалось сохранить: {exc}")
         else:
+            pending_del_id = st.session_state.pop("pm_pending_delete_id", None)
+            if pending_del_id:
+                target_del = _find_by_id(collections, pending_del_id)
+                if target_del is not None:
+                    del_name = str(target_del.get("name") or "Без названия")
+                    collections = [c for c in collections if c.get("id") != pending_del_id]
+                    try:
+                        save_collections(collections)
+                        st.session_state.selected_collection_id = collections[0]["id"] if collections else None
+                        st.session_state["pm_shell_flash"] = f"Коллекция «{del_name}» удалена."
+                        st.rerun()
+                    except OSError as exc:
+                        st.error(f"Не удалось удалить коллекцию: {exc}")
+
             labels = {c["id"]: c.get("name", "Без названия") for c in collections if c.get("id")}
             if labels:
                 options = list(labels.keys())
                 if st.session_state.selected_collection_id not in options:
                     st.session_state.selected_collection_id = options[0]
-                chosen_id = st.selectbox(
-                    "Текущая коллекция",
-                    options=options,
-                    index=options.index(st.session_state.selected_collection_id),
-                    format_func=lambda cid: labels[cid],
-                )
+                st.session_state["pm_current_collection_select"] = st.session_state.selected_collection_id
+
+                def _on_collection_select_change() -> None:
+                    st.session_state.selected_collection_id = st.session_state.get("pm_current_collection_select")
+
+                c_sel, c_del = st.columns([10, 1], vertical_alignment="bottom")
+                with c_sel:
+                    chosen_id = st.selectbox(
+                        "Текущая коллекция",
+                        options=options,
+                        key="pm_current_collection_select",
+                        format_func=lambda cid: labels[cid],
+                        on_change=_on_collection_select_change,
+                    )
                 st.session_state.selected_collection_id = chosen_id
                 current = _find_by_id(collections, chosen_id)
                 request_count = len(current.get("checks") or []) if current else 0
+                with c_del:
+                    if st.button(
+                        "",
+                        icon=":material/delete:",
+                        key=f"pm_del_col_btn_{chosen_id}",
+                        help="Удалить текущую коллекцию",
+                        width="stretch",
+                    ):
+                        _pm_delete_collection_dialog(chosen_id, labels[chosen_id], request_count)
                 st.caption(f"Текущая коллекция: «{labels[chosen_id]}». Запросов: {request_count}.")
             else:
                 st.info("Коллекций пока нет. Загрузите JSON ниже или создайте новую.")
                 st.session_state.selected_collection_id = None
 
-            with st.expander("Импорт готовой коллекции Postman (.json)", expanded=not collections):
-                uploaded = st.file_uploader("JSON коллекции Postman v2.1", type=["json"], key="postman_import_file")
+            import_ver = int(st.session_state.get("postman_import_ver", 0))
+
+            pending_imp_action = st.session_state.pop("pm_pending_import_action", None)
+            if pending_imp_action in ("replace", "new_version"):
+                payload = st.session_state.pop("pm_pending_import_payload", None)
+                if isinstance(payload, dict):
+                    p_name = str(payload.get("name") or "Imported collection")
+                    p_checks = payload.get("checks") if isinstance(payload.get("checks"), list) else []
+                    p_doc = payload.get("doc")
+                    try:
+                        if pending_imp_action == "replace":
+                            target_col = _find_by_id(collections, payload.get("target_id"))
+                            if target_col is not None:
+                                target_col["name"] = p_name
+                                target_col["checks"] = p_checks
+                                target_col["postman"] = p_doc
+                                save_collections(collections)
+                                st.session_state.selected_collection_id = target_col["id"]
+                                st.session_state["postman_import_ver"] = import_ver + 1
+                                st.session_state["pm_import_flash"] = (
+                                    f"Коллекция «{p_name}» заменена ({len(p_checks)} запросов)."
+                                )
+                                st.rerun()
+                        else:
+                            ver_name = _next_collection_version_name(p_name, collections)
+                            if isinstance(p_doc, dict) and isinstance(p_doc.get("info"), dict):
+                                p_doc["info"]["name"] = ver_name
+                            new_item = {
+                                "id": new_collection_id(),
+                                "name": ver_name,
+                                "checks": p_checks,
+                                "postman": p_doc,
+                            }
+                            collections.insert(0, new_item)
+                            save_collections(collections)
+                            st.session_state.selected_collection_id = new_item["id"]
+                            st.session_state["postman_import_ver"] = import_ver + 1
+                            st.session_state["pm_import_flash"] = (
+                                f"Импортирована новая версия «{ver_name}» ({len(p_checks)} запросов)."
+                            )
+                            st.rerun()
+                    except OSError as exc:
+                        st.error(f"Не удалось сохранить: {exc}")
+
+            import_flash = st.session_state.pop("pm_import_flash", None)
+            if isinstance(import_flash, str) and import_flash.strip():
+                st.success(import_flash, title="Импорт завершён", icon=":material/check_circle:")
+                st.toast(import_flash, icon=":material/check_circle:")
+
+            with st.expander(
+                "Импорт готовой коллекции Postman (.json)",
+                expanded=not collections,
+                key=f"postman_import_expander_{import_ver}",
+            ):
+                st.markdown(
+                    """
+                    <style>
+                    [data-testid="stFileUploader"] button[aria-label="Add files"] {
+                        display: none !important;
+                    }
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                uploaded = st.file_uploader(
+                    "JSON коллекции Postman v2.1",
+                    type=["json"],
+                    accept_multiple_files=False,
+                    key=f"postman_import_file_{import_ver}",
+                )
                 b_new, b_rep = st.columns(2)
                 with b_new:
                     do_import = st.button("Импортировать как новую", width="stretch")
@@ -2163,20 +2293,37 @@ def _render_postman_tab() -> None:
                                         cur["checks"] = imp_checks
                                         cur["postman"] = imp_doc
                                         save_collections(collections)
-                                        st.success(f"Коллекция заменена: «{imp_name}» ({len(imp_checks)} запросов).")
+                                        st.session_state["postman_import_ver"] = import_ver + 1
+                                        st.session_state["pm_import_flash"] = (
+                                            f"Коллекция заменена: «{imp_name}» ({len(imp_checks)} запросов)."
+                                        )
                                         st.rerun()
                                 else:
-                                    new_item = {
-                                        "id": new_collection_id(),
-                                        "name": imp_name,
-                                        "checks": imp_checks,
-                                        "postman": imp_doc,
-                                    }
-                                    collections.insert(0, new_item)
-                                    save_collections(collections)
-                                    st.session_state.selected_collection_id = new_item["id"]
-                                    st.success(f"Импортирована «{imp_name}» ({len(imp_checks)} запросов).")
-                                    st.rerun()
+                                    existing_col = _find_collection_by_name(collections, imp_name)
+                                    if existing_col is not None:
+                                        st.session_state["pm_pending_import_payload"] = {
+                                            "target_id": existing_col["id"],
+                                            "name": imp_name,
+                                            "checks": imp_checks,
+                                            "doc": imp_doc,
+                                        }
+                                        next_ver_name = _next_collection_version_name(imp_name, collections)
+                                        _pm_import_duplicate_dialog(imp_name, next_ver_name)
+                                    else:
+                                        new_item = {
+                                            "id": new_collection_id(),
+                                            "name": imp_name,
+                                            "checks": imp_checks,
+                                            "postman": imp_doc,
+                                        }
+                                        collections.insert(0, new_item)
+                                        save_collections(collections)
+                                        st.session_state.selected_collection_id = new_item["id"]
+                                        st.session_state["postman_import_ver"] = import_ver + 1
+                                        st.session_state["pm_import_flash"] = (
+                                            f"Импортирована коллекция «{imp_name}» ({len(imp_checks)} запросов)."
+                                        )
+                                        st.rerun()
                             except OSError as exc:
                                 st.error(f"Не удалось сохранить: {exc}")
 
@@ -2294,6 +2441,23 @@ def _render_postman_tab() -> None:
         )
         can_generate = bool(checklist_text.strip())
         st.caption("Выберите чек-лист и нажмите «Создать Postman коллекцию» — агент Cursor соберёт запросы и запишет их в коллекцию.")
+        pending_action = st.session_state.pop("pm_pending_gen_action", None)
+        if (
+            isinstance(pending_action, tuple)
+            and len(pending_action) == 2
+            and pending_action[1] == collection["id"]
+        ):
+            _execute_postman_generation(
+                collections,
+                collection,
+                source_mode=source_mode,
+                draft_text=draft_text,
+                edits_text=edits_text,
+                checklist_source_desc=checklist_source_desc,
+                checklist_text=checklist_text,
+                as_new_version=(pending_action[0] == "new_version"),
+            )
+
         if st.button(
             "Создать Postman коллекцию",
             type="primary",
@@ -2302,48 +2466,25 @@ def _render_postman_tab() -> None:
             icon=":material/smart_toy:",
             disabled=not can_generate,
         ):
-            if source_mode != "Из сохранённых":
-                collection["checklist_draft"] = draft_text
-            collection["pending_edits"] = edits_text
-            try:
-                save_collections(collections)
-            except OSError as exc:
-                st.error(f"Не удалось сохранить чек-лист и правки: {exc}")
+            if checks:
+                next_ver_name = _next_collection_version_name(collection_name, collections)
+                _pm_resave_dialog(
+                    str(collection["id"]),
+                    collection_name,
+                    len(checks),
+                    next_ver_name,
+                )
             else:
-                with st.status("Агент Cursor собирает Postman коллекцию…", expanded=True) as status_box:
-                    ok, agent_output = _run_cursor_postman_agent(cursor_cmd, str(collection["id"]))
-                    if ok:
-                        status_box.update(label="Агент завершил работу", state="complete")
-                    else:
-                        status_box.update(label="Не удалось создать коллекцию", state="error")
-                if not ok:
-                    st.error(agent_output or "Не удалось создать коллекцию.")
-                else:
-                    try:
-                        collections = load_collections()
-                        refreshed = _find_by_id(collections, collection["id"])
-                        if refreshed is None:
-                            raise ValueError("Коллекция не найдена после работы агента.")
-                        _sync_collection_requests(refreshed)
-                        save_collections(collections)
-                        ready_checks = refreshed.get("checks") if isinstance(refreshed.get("checks"), list) else []
-                        block_reason = _collection_download_block_reason(refreshed, ready_checks)
-                        if not block_reason:
-                            _write_collection_export(refreshed, ready_checks)
-                    except (OSError, json.JSONDecodeError, ValueError) as exc:
-                        st.error(f"Агент завершил работу, но коллекцию не удалось сохранить: {exc}")
-                    else:
-                        if block_reason:
-                            st.session_state.pm_agent_flash = (
-                                "warning",
-                                "Агент завершил работу, но готовая коллекция не найдена. Проверьте чек-лист и повторите запуск.",
-                            )
-                        else:
-                            st.session_state.pm_agent_flash = (
-                                "success",
-                                f"Коллекция собрана: {len(ready_checks)} запросов. Можно скачать JSON.",
-                            )
-                        st.rerun()
+                _execute_postman_generation(
+                    collections,
+                    collection,
+                    source_mode=source_mode,
+                    draft_text=draft_text,
+                    edits_text=edits_text,
+                    checklist_source_desc=checklist_source_desc,
+                    checklist_text=checklist_text,
+                    as_new_version=False,
+                )
         if not can_generate:
             st.caption("Сначала выберите подтверждённый чек-лист или вставьте свой текст.")
 
@@ -2381,35 +2522,405 @@ def _render_postman_tab() -> None:
         with st.expander("Команда для чата Cursor (собрать коллекцию по чек-листу)", expanded=False):
             st.code(cursor_cmd, language=None)
 
-        st.markdown(f"**Запросы в коллекции ({len(checks)})**")
-        if not checks:
-            st.caption("Запросов пока нет. Импортируйте JSON или нажмите «Создать Postman коллекцию».")
-        else:
-            for idx, check in enumerate(checks):
-                check_id = str(check.get("id") or idx)
-                folder = str(check.get("folder") or "").strip()
-                prefix = f"{folder} / " if folder else ""
-                method = str(check.get("method") or "GET").upper()
-                label = f"**{method}** · {prefix}{check.get('title', 'Без названия')}"
+        with st.expander(f"Запросы в коллекции ({len(checks)})", expanded=False):
+            if not checks:
+                st.caption("Запросов пока нет. Импортируйте JSON или нажмите «Создать Postman коллекцию».")
+            else:
+                request_tree = _build_postman_request_tree(collection, checks)
+                _render_postman_request_tree(request_tree, collection, collections, checks)
 
-                r1, r2 = st.columns([6, 1], vertical_alignment="center")
+
+def _next_collection_version_name(base_name: str, collections: list[dict[str, Any]]) -> str:
+    clean = str(base_name or "Коллекция").strip() or "Коллекция"
+    match = re.match(r"^(.*?)\s+[vV](\d+)$", clean)
+    if match:
+        root_name = match.group(1).strip() or "Коллекция"
+        current_ver = int(match.group(2))
+    else:
+        root_name = clean
+        current_ver = 1
+
+    existing = {
+        str(item.get("name") or "").strip().lower()
+        for item in collections
+        if isinstance(item, dict)
+    }
+    ver = max(current_ver + 1, 2)
+    while f"{root_name} v{ver}".lower() in existing:
+        ver += 1
+    return f"{root_name} v{ver}"
+
+
+def _find_collection_by_name(
+    collections: list[dict[str, Any]],
+    name: str,
+) -> dict[str, Any] | None:
+    target = str(name or "").strip().lower()
+    if not target:
+        return None
+    for item in collections:
+        if isinstance(item, dict) and str(item.get("name") or "").strip().lower() == target:
+            return item
+    return None
+
+
+@st.dialog("Коллекция уже существует")
+def _pm_import_duplicate_dialog(existing_name: str, next_version_name: str) -> None:
+    st.write(
+        f"Коллекция с названием **{existing_name}** уже существует. "
+        "Заменить её или сохранить как новую версию?"
+    )
+    _wrap_dialog_buttons()
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        if st.button("Заменить", type="primary", width="stretch", key="pm_imp_dup_replace"):
+            st.session_state["pm_pending_import_action"] = "replace"
+            st.rerun()
+    with c2:
+        if st.button(f"Новая ({next_version_name})", width="stretch", key="pm_imp_dup_new"):
+            st.session_state["pm_pending_import_action"] = "new_version"
+            st.rerun()
+    with c3:
+        if st.button("Отмена", width="stretch", key="pm_imp_dup_cancel"):
+            st.session_state.pop("pm_pending_import_payload", None)
+            st.rerun()
+
+
+def _wrap_dialog_buttons() -> None:
+    st.markdown(
+        """
+        <style>
+        div[role="dialog"] button p {
+            white-space: normal !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+            line-height: 1.25 !important;
+            text-align: center;
+        }
+        div[role="dialog"] button {
+            min-height: 3rem !important;
+            height: auto !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+@st.dialog("Удалить коллекцию")
+def _pm_delete_collection_dialog(collection_id: str, collection_name: str, checks_count: int) -> None:
+    st.write(
+        f"Удалить коллекцию **{collection_name}** (запросов: {checks_count})? "
+        "Действие нельзя отменить."
+    )
+    c1, c2 = st.columns(2)
+    with c1:
+        if st.button(
+            "Удалить",
+            type="primary",
+            width="stretch",
+            key=f"pm_del_col_confirm_{collection_id}",
+        ):
+            st.session_state.pm_pending_delete_id = collection_id
+            st.rerun()
+    with c2:
+        if st.button("Отмена", width="stretch", key=f"pm_del_col_cancel_{collection_id}"):
+            st.rerun()
+
+
+@st.dialog("Пересохранить коллекцию")
+def _pm_resave_dialog(
+    collection_id: str,
+    collection_name: str,
+    checks_count: int,
+    next_version_name: str,
+) -> None:
+    st.write(
+        f"В коллекции **{collection_name}** уже есть запросы ({checks_count}). "
+        "Как сохранить новый результат?"
+    )
+    _wrap_dialog_buttons()
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        if st.button(
+            "Заменить текущую",
+            type="primary",
+            width="stretch",
+            key=f"pm_dlg_replace_{collection_id}",
+        ):
+            st.session_state.pm_pending_gen_action = ("replace", collection_id)
+            st.rerun()
+    with c2:
+        if st.button(
+            f"Новая ({next_version_name})",
+            width="stretch",
+            key=f"pm_dlg_new_{collection_id}",
+        ):
+            st.session_state.pm_pending_gen_action = ("new_version", collection_id)
+            st.rerun()
+    with c3:
+        if st.button("Отмена", width="stretch", key=f"pm_dlg_cancel_{collection_id}"):
+            st.rerun()
+
+
+def _execute_postman_generation(
+    collections: list[dict[str, Any]],
+    collection: dict[str, Any],
+    *,
+    source_mode: str,
+    draft_text: str,
+    edits_text: str,
+    checklist_source_desc: str,
+    checklist_text: str,
+    as_new_version: bool,
+) -> None:
+    if as_new_version:
+        new_name = _next_collection_version_name(str(collection.get("name") or "Коллекция"), collections)
+        target = copy.deepcopy(collection)
+        target["id"] = new_collection_id()
+        target["name"] = new_name
+        target["checks"] = []
+        target.pop("postman", None)
+        target.pop("export_path", None)
+        collections.append(target)
+        st.session_state.selected_collection_id = target["id"]
+    else:
+        target = collection
+
+    if source_mode != "Из сохранённых":
+        target["checklist_draft"] = draft_text
+    target["pending_edits"] = edits_text
+
+    try:
+        save_collections(collections)
+    except OSError as exc:
+        st.error(f"Не удалось сохранить чек-лист и правки: {exc}")
+        return
+
+    edits_block = edits_text.strip() or "<допиши сюда, что изменить или добавить; если блок пустой — обнови коллекцию по чек-листу>"
+    run_cmd = _postman_run_prompt(
+        str(target.get("name") or "Коллекция"),
+        str(target["id"]),
+        checklist_source_desc,
+        checklist_text or "<текст чек-листа пуст>",
+        edits_block,
+    )
+    with st.status("Агент Cursor собирает Postman коллекцию…", expanded=True) as status_box:
+        ok, agent_output = _run_cursor_postman_agent(run_cmd, str(target["id"]))
+        if ok:
+            status_box.update(label="Агент завершил работу", state="complete")
+        else:
+            status_box.update(label="Не удалось создать коллекцию", state="error")
+    if not ok:
+        st.error(agent_output or "Не удалось создать коллекцию.")
+        return
+
+    try:
+        collections = load_collections()
+        refreshed = _find_by_id(collections, target["id"])
+        if refreshed is None:
+            raise ValueError("Коллекция не найдена после работы агента.")
+        target_name = str(target.get("name") or refreshed.get("name") or "Коллекция")
+        refreshed["name"] = target_name
+        postman_doc = refreshed.get("postman")
+        if isinstance(postman_doc, dict) and isinstance(postman_doc.get("info"), dict):
+            postman_doc["info"]["name"] = target_name
+        _sync_collection_requests(refreshed)
+        save_collections(collections)
+        ready_checks = refreshed.get("checks") if isinstance(refreshed.get("checks"), list) else []
+        block_reason = _collection_download_block_reason(refreshed, ready_checks)
+        if not block_reason:
+            _write_collection_export(refreshed, ready_checks)
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        st.error(f"Агент завершил работу, но коллекцию не удалось сохранить: {exc}")
+    else:
+        st.session_state.selected_collection_id = target["id"]
+        if block_reason:
+            st.session_state.pm_agent_flash = (
+                "warning",
+                "Агент завершил работу, но готовая коллекция не найдена. Проверьте чек-лист и повторите запуск.",
+            )
+        else:
+            action_note = f"Создана новая версия «{target_name}»" if as_new_version else "Коллекция обновлена"
+            st.session_state.pm_agent_flash = (
+                "success",
+                f"{action_note}: {len(ready_checks)} запросов. Можно скачать JSON.",
+            )
+        st.rerun()
+
+
+def _add_check_to_folder_tree(
+    root_children: list[dict[str, Any]],
+    folder_parts: list[str],
+    check: dict[str, Any],
+) -> None:
+    current_children = root_children
+    path_parts: list[str] = []
+    for part in folder_parts:
+        path_parts.append(part)
+        folder_path = " / ".join(path_parts)
+        existing = next(
+            (n for n in current_children if n.get("type") == "folder" and n.get("name") == part),
+            None,
+        )
+        if existing is None:
+            existing = {
+                "type": "folder",
+                "name": part,
+                "path": folder_path,
+                "children": [],
+            }
+            current_children.append(existing)
+        current_children = existing["children"]
+    current_children.append({"type": "request", "check": check})
+
+
+def _build_postman_request_tree(
+    collection: dict[str, Any],
+    checks: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    checks_by_id: dict[str, dict[str, Any]] = {}
+    for idx, check in enumerate(checks):
+        cid = str(check.get("id") or idx)
+        checks_by_id[cid] = check
+
+    placed_ids: set[str] = set()
+
+    def _walk_items(items: Any, parent_path: str = "") -> list[dict[str, Any]]:
+        nodes: list[dict[str, Any]] = []
+        if not isinstance(items, list):
+            return nodes
+        for pos, item in enumerate(items):
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "Папка").strip() or "Папка"
+            nested = item.get("item")
+            has_request = isinstance(item.get("request"), dict)
+            if isinstance(nested, list) and not has_request:
+                folder_path = f"{parent_path}/{pos}:{name}" if parent_path else f"{pos}:{name}"
+                children = _walk_items(nested, folder_path)
+                if children:
+                    nodes.append(
+                        {
+                            "type": "folder",
+                            "name": name,
+                            "path": folder_path,
+                            "children": children,
+                        }
+                    )
+                continue
+            if has_request:
+                cid = str(item.get("_ucp_id") or "")
+                check = checks_by_id.get(cid)
+                if check is not None and cid not in placed_ids:
+                    placed_ids.add(cid)
+                    nodes.append({"type": "request", "check": check})
+                if isinstance(nested, list):
+                    folder_path = f"{parent_path}/{pos}:{name}" if parent_path else f"{pos}:{name}"
+                    children = _walk_items(nested, folder_path)
+                    if children:
+                        nodes.append(
+                            {
+                                "type": "folder",
+                                "name": name,
+                                "path": folder_path,
+                                "children": children,
+                            }
+                        )
+        return nodes
+
+    tree: list[dict[str, Any]] = []
+    postman = collection.get("postman")
+    if isinstance(postman, dict) and isinstance(postman.get("item"), list):
+        tree = _walk_items(postman.get("item"))
+
+    for idx, check in enumerate(checks):
+        cid = str(check.get("id") or idx)
+        if cid in placed_ids:
+            continue
+        folder_str = str(check.get("folder") or "").strip()
+        parts = [p.strip() for p in folder_str.split("/") if p.strip()] if folder_str else []
+        _add_check_to_folder_tree(tree, parts, check)
+
+    return tree
+
+
+def _count_tree_requests(nodes: list[dict[str, Any]]) -> tuple[int, int]:
+    checked_count = 0
+    total_count = 0
+    for node in nodes:
+        if node.get("type") == "request":
+            total_count += 1
+            if bool(node["check"].get("is_checked")):
+                checked_count += 1
+        elif node.get("type") == "folder":
+            sub_checked, sub_total = _count_tree_requests(node.get("children") or [])
+            checked_count += sub_checked
+            total_count += sub_total
+    return checked_count, total_count
+
+
+def _render_postman_request_tree(
+    nodes: list[dict[str, Any]],
+    collection: dict[str, Any],
+    collections: list[dict[str, Any]],
+    checks: list[dict[str, Any]],
+    depth: int = 0,
+) -> None:
+    col_id = str(collection.get("id") or "col")
+    indent_ratio = min(depth, 6) * 0.35
+
+    for node in nodes:
+        if node.get("type") == "folder":
+            folder_path = str(node.get("path") or node.get("name") or "")
+            state_key = f"pm_fld_open_{col_id}_{folder_path}"
+            is_open = bool(st.session_state.get(state_key, False))
+            _, total_cnt = _count_tree_requests(node.get("children") or [])
+            arrow_icon = ":material/keyboard_arrow_down:" if is_open else ":material/keyboard_arrow_right:"
+            folder_icon = ":material/folder_open:" if is_open else ":material/folder:"
+            btn_label = f"{folder_icon} {node.get('name', 'Папка')} ({total_cnt})"
+
+            if depth > 0:
+                _, c_fld = st.columns([indent_ratio, 7], vertical_alignment="center")
+                with c_fld:
+                    clicked = st.button(
+                        btn_label,
+                        icon=arrow_icon,
+                        key=f"pm_fld_btn_{col_id}_{folder_path}",
+                        type="tertiary",
+                    )
+            else:
+                clicked = st.button(
+                    btn_label,
+                    icon=arrow_icon,
+                    key=f"pm_fld_btn_{col_id}_{folder_path}",
+                    type="tertiary",
+                )
+
+            if clicked:
+                st.session_state[state_key] = not is_open
+                st.rerun()
+
+            if is_open:
+                _render_postman_request_tree(
+                    node.get("children") or [],
+                    collection,
+                    collections,
+                    checks,
+                    depth=depth + 1,
+                )
+        elif node.get("type") == "request":
+            check = node["check"]
+            check_id = str(check.get("id") or "")
+            method = str(check.get("method") or "GET").upper()
+            label = f"**{method}** · {check.get('title', 'Без названия')}"
+
+            if depth > 0:
+                _, r1 = st.columns([indent_ratio, 7], vertical_alignment="center")
                 with r1:
-                    checked = st.checkbox(label, value=bool(check.get("is_checked")), key=f"pm_chk_{check_id}")
-                    if checked != bool(check.get("is_checked")):
-                        check["is_checked"] = checked
-                        try:
-                            save_collections(collections)
-                        except OSError as exc:
-                            st.error(f"Не удалось сохранить: {exc}")
-                with r2:
-                    if st.button("Удалить", key=f"pm_del_{check_id}", width="stretch"):
-                        remove_check_from_postman(collection, check_id)
-                        checks.pop(idx)
-                        try:
-                            save_collections(collections)
-                            st.rerun()
-                        except OSError as exc:
-                            st.error(f"Не удалось сохранить: {exc}")
+                    st.markdown(label)
+            else:
+                st.markdown(label)
 
 
 _ISSUE_EDITOR_FIELDS = ("kind", "scope", "project", "title", "raw_input", "formatted_text")
@@ -2658,14 +3169,30 @@ def _render_issues_tab() -> None:
                 _apply_issue_target(("draft", None))
                 st.rerun()
 
-        if not issues:
+        if not issues and not is_draft:
             st.info("Записей пока нет. Нажмите «+ Новая задача / баг».")
         else:
             ids = [i["id"] for i in issues if i.get("id")]
-            if st.session_state.selected_issue_id not in ids:
+            if ids and st.session_state.selected_issue_id not in ids:
                 st.session_state.selected_issue_id = ids[0]
 
             st.html(ISSUE_PREVIEW_CSS)
+            if is_draft:
+                draft_id = str(draft_issue.get("id") or "draft")
+                draft_is_bug = str(draft_issue.get("kind") or "Баг") == "Баг"
+                draft_mark = ":red[:material/bug_report:]" if draft_is_bug else ":green[:material/task_alt:]"
+                draft_title = _clean_issue_title(str(draft_issue.get("title") or "")) or "Новая задача"
+                _, c_d_icon, c_d_open = st.columns([1, 1, 8], vertical_alignment="center")
+                with c_d_icon:
+                    st.markdown(draft_mark)
+                with c_d_open:
+                    st.button(
+                        draft_title,
+                        key=f"iss_open_draft_{draft_id}",
+                        type="primary",
+                        width="stretch",
+                    )
+
             selected_for_delete: list[str] = []
             for item in issues:
                 item_id = item.get("id")
