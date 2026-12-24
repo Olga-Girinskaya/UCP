@@ -1,0 +1,585 @@
+{
+  "info": {
+    "_postman_id": "65614bf2-9262-414b-b8d2-1575d36fb6f9",
+    "name": "test2122",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Positive Flow",
+      "item": [
+        {
+          "name": "CHK009 - Send minimal payload",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"CHK009 - Send minimal payload - status is 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202, 204]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"{{$guid}}\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-notification-task",
+                "pns",
+                "client",
+                "send"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "CHK011 - Send with isTest true and isDuplicate false",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"CHK011 - Send with isTest true and isDuplicate false - status is 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202, 204]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"{{$guid}}\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ],\n  \"isTest\": true,\n  \"isDuplicate\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-notification-task",
+                "pns",
+                "client",
+                "send"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. NotificationTask Validation",
+      "item": [
+        {
+          "name": "CHK028 - Invalid clientId not in UUID format",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"CHK028 - Invalid clientId not in UUID format - status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"CHK028 - Invalid clientId not in UUID format - error code is client.id.is.not.in.uuid.pattern\", function () {",
+                  "    pm.expect(pm.response.text()).to.include(\"client.id.is.not.in.uuid.pattern\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-notification-task",
+                "pns",
+                "client",
+                "send"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "CHK033 - Invalid profileId not in UUID format",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"CHK033 - Invalid profileId not in UUID format - status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"CHK033 - Invalid profileId not in UUID format - error code is profile.id.is.not.in.uuid.pattern\", function () {",
+                  "    pm.expect(pm.response.text()).to.include(\"profile.id.is.not.in.uuid.pattern\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"{{$guid}}\",\n  \"profileId\": \"not-a-uuid\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-notification-task",
+                "pns",
+                "client",
+                "send"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Contacts Validation",
+      "item": [
+        {
+          "name": "CHK041 - Empty contacts without profileId and isHybridMode false",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"CHK041 - Empty contacts without profileId and isHybridMode false - status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"CHK041 - Empty contacts without profileId and isHybridMode false - error code is contacts.is.empty\", function () {",
+                  "    pm.expect(pm.response.text()).to.include(\"contacts.is.empty\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"{{$guid}}\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"isHybridMode\": false,\n  \"contacts\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-notification-task",
+                "pns",
+                "client",
+                "send"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "CHK043 - Valid profileId skips contact validation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"CHK043 - Valid profileId skips contact validation - status is 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202, 204]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"{{$guid}}\",\n  \"profileId\": \"a1b2c3d4-e5f6-4789-abcd-0123456789ab\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-notification-task",
+                "pns",
+                "client",
+                "send"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "CHK047 - Contact without type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"CHK047 - Contact without type - status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"CHK047 - Contact without type - error code is contact.type.is.null\", function () {",
+                  "    pm.expect(pm.response.text()).to.include(\"contact.type.is.null\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"{{$guid}}\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"provider\": \"SMTP\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-notification-task",
+                "pns",
+                "client",
+                "send"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "CHK048 - Contact with blank provider",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"CHK048 - Contact with blank provider - status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"CHK048 - Contact with blank provider - error code is contact.provider.is.blank\", function () {",
+                  "    pm.expect(pm.response.text()).to.include(\"contact.provider.is.blank\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"{{$guid}}\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"user@example.com\",\n      \"type\": \"EMAIL\",\n      \"provider\": \"\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-notification-task",
+                "pns",
+                "client",
+                "send"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "CHK049 - PUSH contact without platform",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"CHK049 - PUSH contact without platform - status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"CHK049 - PUSH contact without platform - error code is contact.platform.is.null\", function () {",
+                  "    pm.expect(pm.response.text()).to.include(\"contact.platform.is.null\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"{{$guid}}\",\n  \"executionGroup\": \"BOOKING_CONFIRMED\",\n  \"contacts\": [\n    {\n      \"value\": \"fcm-push-token-xxxxxxxx\",\n      \"type\": \"PUSH\",\n      \"provider\": \"FIREBASE\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/test-notification-task/pns/client/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-notification-task",
+                "pns",
+                "client",
+                "send"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
